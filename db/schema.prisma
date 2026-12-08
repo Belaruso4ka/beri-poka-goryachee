@@ -1,0 +1,41 @@
+// Схема БД. Адрес базы задаётся в server/prisma.config.js (DATABASE_URL из server/.env), а не здесь
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  passwordHash String
+  role         String   @default("user")
+  createdAt    DateTime @default(now())
+  ads          Ad[]
+}
+
+model Category {
+  id   Int    @id @default(autoincrement())
+  name String
+  ads  Ad[]
+}
+
+model Ad {
+  id          Int      @id @default(autoincrement())
+  title       String
+  price       Int
+  status      String   @default("active")
+  city        String
+  description String   @default("")
+  // Заголовок, описание и город в нижнем регистре — для поиска без учёта регистра (см. services/ads.js)
+  searchText  String
+  createdAt   DateTime @default(now())
+  categoryId  Int
+  category    Category @relation(fields: [categoryId], references: [id])
+  ownerId     Int
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+}

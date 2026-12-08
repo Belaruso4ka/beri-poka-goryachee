@@ -1,0 +1,152 @@
+# Запросы для демонстрации ЛР06 в VS Code: расширение REST Client (humao.rest-client).
+# Над каждым запросом появляется ссылка «Send Request».
+# Перед серией выполнить npm run db:seed (сбрасывает БД к стартовому набору) и запустить сервер.
+# Токены не копируются вручную: запрос с пометкой # @name запоминает ответ, а {{имя.response.body.token}} берёт из него токен.
+# Поэтому запросы выполнять по порядку, начиная с 1.
+
+@baseUrl = http://localhost:3000/api
+
+### 1. Регистрация новой пользовательницы (201, в ответе токен)
+# @name signupVera
+POST {{baseUrl}}/auth/signup
+Content-Type: application/json
+
+{
+  "email": "vera@example.com",
+  "password": "vera12345"
+}
+
+### 2. Повторная регистрация с тем же email (409)
+POST {{baseUrl}}/auth/signup
+Content-Type: application/json
+
+{
+  "email": "Vera@Example.com",
+  "password": "vera12345"
+}
+
+### 3. Вход Анны (200, токен)
+# @name loginAnna
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "anna@example.com",
+  "password": "anna12345"
+}
+
+### 4. Вход Бориса (200, токен)
+# @name loginBoris
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "boris@example.com",
+  "password": "boris12345"
+}
+
+### 5. Вход с неверным паролем (401)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "anna@example.com",
+  "password": "wrong-password"
+}
+
+### 6. Список без токена (401)
+GET {{baseUrl}}/ads
+
+### 7. Список с недействительным токеном (401)
+GET {{baseUrl}}/ads
+Authorization: Bearer not-a-real-token
+
+### 8. Список объявлений Анны (200, только её объявления: total 18, ownerId 1)
+GET {{baseUrl}}/ads?limit=5
+Authorization: Bearer {{loginAnna.response.body.token}}
+
+### 9. Поиск без учёта регистра среди своих (200): q=ВЕЛОСИПЕД в URL-кодировке находит «Велосипед…»
+GET {{baseUrl}}/ads?q=%D0%92%D0%95%D0%9B%D0%9E%D0%A1%D0%98%D0%9F%D0%95%D0%94
+Authorization: Bearer {{loginAnna.response.body.token}}
+
+### 10. Анна создаёт объявление (201, ownerId 1)
+# @name createAd
+POST {{baseUrl}}/ads
+Authorization: Bearer {{loginAnna.response.body.token}}
+Content-Type: application/json
+
+{
+  "title": "Санки детские",
+  "categoryId": 7,
+  "price": 0,
+  "city": "Брест",
+  "description": "Деревянные, со спинкой."
+}
+
+### 11. Анна читает своё объявление (200)
+GET {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginAnna.response.body.token}}
+
+### 12. Анна заменяет объявление целиком (200)
+PUT {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginAnna.response.body.token}}
+Content-Type: application/json
+
+{
+  "title": "Санки детские с ремнём",
+  "categoryId": 7,
+  "price": 15,
+  "city": "Кобрин"
+}
+
+### 13. Анна меняет цену и статус (200)
+PATCH {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginAnna.response.body.token}}
+Content-Type: application/json
+
+{
+  "price": 10,
+  "status": "reserved"
+}
+
+### 14. Борис пытается прочитать объявление Анны (404)
+GET {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginBoris.response.body.token}}
+
+### 15. Борис пытается изменить объявление Анны (404)
+PATCH {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginBoris.response.body.token}}
+Content-Type: application/json
+
+{
+  "price": 1
+}
+
+### 16. Борис пытается удалить объявление Анны (404)
+DELETE {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginBoris.response.body.token}}
+
+### 17. Список Веры (200, пусто: total 0)
+GET {{baseUrl}}/ads
+Authorization: Bearer {{signupVera.response.body.token}}
+
+### 18. Анна удаляет своё объявление (204)
+DELETE {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginAnna.response.body.token}}
+
+### 19. Ошибка валидации (422): нарушены правила полей, ownerId передавать нельзя
+POST {{baseUrl}}/ads
+Authorization: Bearer {{loginAnna.response.body.token}}
+Content-Type: application/json
+
+{
+  "title": "ab",
+  "categoryId": 7,
+  "price": 1.5,
+  "city": "Брест",
+  "ownerId": 2
+}
+
+### 20. Справочник категорий (200)
+GET {{baseUrl}}/categories
+Authorization: Bearer {{loginAnna.response.body.token}}

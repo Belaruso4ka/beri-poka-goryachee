@@ -1,0 +1,27 @@
+# Зависимости: ставятся командой npm install в папке src
+node_modules/
+
+# Переменные окружения с секретами; в репозиторий попадают только образцы .env.example
+.env
+.env.*
+!.env.example
+
+# Файлы базы SQLite (рабочая db/dev.db и тестовая db/test.db) — создаются миграциями
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Фото объявлений: загружаются пользователями и создаются seed во время работы сервера
+server/uploads/
+
+# Сборка клиента и отчёты инструментов тестирования
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Журналы и служебные файлы ОС
+*.log
+.DS_Store
+Thumbs.db
