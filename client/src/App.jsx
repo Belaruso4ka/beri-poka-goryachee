@@ -14,7 +14,7 @@ export default function App() {
       <Route path="/" element={<Layout />}>
         {/* key: при переходе «Вход» ↔ «Регистрация» форма создаётся заново, с пустыми полями */}
         <Route path="login" element={<AuthPage key="login" mode="login" />} />
-        <Route path="signup" element={<AuthPage key="signup" mode="signup" />} />
+        <Route path="register" element={<AuthPage key="register" mode="register" />} />
 
         <Route element={<RequireAuth />}>
           <Route index element={<AdsListPage />} />

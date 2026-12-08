@@ -20,12 +20,18 @@ const baseQuery = fetchBaseQuery({
 });
 
 // 401 на запрос с токеном значит, что токен истёк или недействителен: выходим,
-// и RequireAuth сам перенаправит на страницу входа. Неверный пароль при входе (запрос без токена) сюда не попадает
+// и RequireAuth сам перенаправит на страницу входа. Неверный пароль при входе (запрос без токена) сюда не попадает.
+// 403 с кодом ACCOUNT_BLOCKED — администратор заблокировал учётную запись: тоже выходим
 async function baseQueryWithSignOut(args, queryApi, extraOptions) {
   const result = await baseQuery(args, queryApi, extraOptions);
-  if (result.error?.status === 401 && queryApi.getState().auth.token) {
+  if (!queryApi.getState().auth.token) return result;
+
+  if (result.error?.status === 401) {
     queryApi.dispatch(signOut());
     queryApi.dispatch(notify('Сессия истекла, войдите снова', 'error'));
+  } else if (result.error?.status === 403 && result.error.data?.code === 'ACCOUNT_BLOCKED') {
+    queryApi.dispatch(signOut());
+    queryApi.dispatch(notify('Учётная запись заблокирована администратором', 'error'));
   }
   return result;
 }
@@ -39,18 +45,20 @@ export const api = createApi({
     login: build.mutation({
       query: (credentials) => ({ url: 'auth/login', method: 'POST', body: credentials }),
     }),
-    signup: build.mutation({
-      query: (credentials) => ({ url: 'auth/signup', method: 'POST', body: credentials }),
+    // Тело: { email, password, name, city? }
+    register: build.mutation({
+      query: (user) => ({ url: 'auth/register', method: 'POST', body: user }),
     }),
 
     getCategories: build.query({
       query: () => 'categories',
     }),
 
-    getAds: build.query({
+    // «Мои объявления» (GET /ads/my). Публичный каталог GET /ads подключится к клиенту на этапе 4
+    getMyAds: build.query({
       // Параметры со значением undefined fetchBaseQuery в адрес не добавляет
       query: ({ q, categoryId, status, page }) => ({
-        url: 'ads',
+        url: 'ads/my',
         params: { q, categoryId, status, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE },
       }),
       providesTags: [{ type: 'Ad', id: 'LIST' }],
@@ -88,9 +96,9 @@ export function signOut() {
 
 export const {
   useLoginMutation,
-  useSignupMutation,
+  useRegisterMutation,
   useGetCategoriesQuery,
-  useGetAdsQuery,
+  useGetMyAdsQuery,
   useGetAdQuery,
   useCreateAdMutation,
   useUpdateAdMutation,

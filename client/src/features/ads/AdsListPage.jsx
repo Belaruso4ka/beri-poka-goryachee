@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router';
-import { PAGE_SIZE, useGetAdsQuery, useGetCategoriesQuery } from '../../api/api.js';
+import { PAGE_SIZE, useGetCategoriesQuery, useGetMyAdsQuery } from '../../api/api.js';
 import { getErrorMessage } from '../../api/getErrorMessage.js';
 import AdCard from './AdCard.jsx';
 import AdFilters from './AdFilters.jsx';
@@ -40,7 +40,7 @@ export default function AdsListPage() {
   const hasFilters = Boolean(filters.q || filters.categoryId || filters.status);
 
   // Пустая строка означает «фильтр не задан»: undefined не попадает в адрес запроса
-  const { data, isLoading, isFetching, isError, error, refetch } = useGetAdsQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetMyAdsQuery({
     q: filters.q || undefined,
     categoryId: filters.categoryId || undefined,
     status: filters.status || undefined,

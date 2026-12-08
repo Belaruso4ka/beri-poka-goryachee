@@ -28,13 +28,13 @@ export default function Layout() {
               <>
                 <NavLink className="nav__link" to="/" end>Мои объявления</NavLink>
                 <NavLink className="nav__link nav__link--accent" to="/ads/new">Подать объявление</NavLink>
-                <span className="nav__user">{user.email}</span>
+                <span className="nav__user">{user.name ?? user.email}</span>
                 <button className="nav__button" type="button" onClick={handleSignOut}>Выйти</button>
               </>
             ) : (
               <>
                 <NavLink className="nav__link" to="/login">Вход</NavLink>
-                <NavLink className="nav__link" to="/signup">Регистрация</NavLink>
+                <NavLink className="nav__link" to="/register">Регистрация</NavLink>
               </>
             )}
           </nav>
@@ -48,7 +48,7 @@ export default function Layout() {
       <footer className="site-footer">
         <div className="container">
           <p className="site-footer__text">
-            Учебный проект «Бери, пока горячее». Лабораторная работа №7 по дисциплине «Веб-технологии», БрГТУ, 2026.
+            Учебный проект «Бери, пока горячее». Курсовая работа по дисциплине «Веб-технологии», БрГТУ, 2026.
           </p>
         </div>
       </footer>

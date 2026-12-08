@@ -403,7 +403,7 @@ textarea.field__control {
   background-color: var(--ink-muted);
 }
 
-.badge[data-status="moderation"] {
+.badge[data-status="blocked"] {
   background-color: var(--link);
 }
 

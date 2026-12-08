@@ -10,11 +10,11 @@ export const EMPTY_FORM = {
   description: '',
 };
 
-// Объявление с сервера → значения полей формы
+// Объявление с сервера → значения полей формы. Категория приходит вложенным объектом { id, name }
 export function adToForm(ad) {
   return {
     title: ad.title,
-    categoryId: String(ad.categoryId),
+    categoryId: String(ad.category.id),
     price: String(ad.price),
     status: ad.status,
     city: ad.city,

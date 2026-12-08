@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useDeleteAdMutation, useGetAdQuery } from '../../api/api.js';
 import { getErrorMessage } from '../../api/getErrorMessage.js';
 import { notify } from '../notifications/notificationsSlice.js';
+import { selectUser } from '../auth/authSlice.js';
 import StatusBadge from './StatusBadge.jsx';
 import { formatDate, formatPrice } from './adFormat.js';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
@@ -14,6 +15,7 @@ export default function AdDetailPage() {
   const { id } = useParams();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const user = useSelector(selectUser);
   const { data: ad, isLoading, isError, error, refetch } = useGetAdQuery(id);
   const [deleteAd, { isLoading: isDeleting }] = useDeleteAdMutation();
   const [isConfirmOpen, setConfirmOpen] = useState(false);
@@ -33,7 +35,7 @@ export default function AdDetailPage() {
   if (isLoading) {
     content = <Loader text="Загружаем объявление…" />;
   } else if (error?.status === 404) {
-    // Сервер отвечает 404 и на чужое объявление: для пользователя его просто нет
+    // 404 — объявления нет или оно скрыто (заблокировано, а мы не владелец)
     content = (
       <Message title="Объявление не найдено" text="Скорее всего, его уже удалили.">
         <Link className="button" to="/">К списку объявлений</Link>
@@ -46,6 +48,8 @@ export default function AdDetailPage() {
       </Message>
     );
   } else {
+    // Править и удалять может только владелец; полноценная карточка для всех ролей — этап 4
+    const isOwner = ad.owner.id === user?.id;
     content = (
       <article className="detail">
         <h1 className="page-title">{ad.title}</h1>
@@ -53,16 +57,24 @@ export default function AdDetailPage() {
         <dl className="details">
           <div className="details__row"><dt>Категория</dt><dd>{ad.category?.name ?? 'Без категории'}</dd></div>
           <div className="details__row"><dt>Статус</dt><dd><StatusBadge status={ad.status} /></dd></div>
+          {ad.moderationStatus === 'blocked' && (
+            <div className="details__row">
+              <dt>Модерация</dt>
+              <dd><span className="badge" data-status="blocked">Заблокировано</span> {ad.blockReason}</dd>
+            </div>
+          )}
           <div className="details__row"><dt>Город</dt><dd>{ad.city}</dd></div>
           <div className="details__row"><dt>Опубликовано</dt><dd>{formatDate(ad.createdAt)}</dd></div>
         </dl>
         <p className="detail__text">{ad.description || 'Описание не указано.'}</p>
-        <div className="actions">
-          <Link className="button" to={`/ads/${id}/edit`}>Редактировать</Link>
-          <button className="button button--danger" type="button" disabled={isDeleting} onClick={() => setConfirmOpen(true)}>
-            {isDeleting ? 'Удаляем…' : 'Удалить'}
-          </button>
-        </div>
+        {isOwner && (
+          <div className="actions">
+            <Link className="button" to={`/ads/${id}/edit`}>Редактировать</Link>
+            <button className="button button--danger" type="button" disabled={isDeleting} onClick={() => setConfirmOpen(true)}>
+              {isDeleting ? 'Удаляем…' : 'Удалить'}
+            </button>
+          </div>
+        )}
       </article>
     );
   }

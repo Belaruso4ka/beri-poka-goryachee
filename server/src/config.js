@@ -1,7 +1,11 @@
+import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
 // quiet: dotenv 17+ иначе печатает в консоль строку о загрузке .env при каждом запуске
 dotenv.config({ quiet: true });
+
+// development — по умолчанию; test ставит Jest; production — в Docker и Kubernetes (этап 7)
+export const NODE_ENV = process.env.NODE_ENV ?? 'development';
 
 export const PORT = Number(process.env.PORT) || 3000;
 
@@ -19,3 +23,9 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 }
 
 export const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN ?? '1h';
+
+// Уровень журнала pino: trace, debug, info, warn, error, fatal. При тестах журнал выключен (logger.js)
+export const LOG_LEVEL = process.env.LOG_LEVEL ?? 'info';
+
+// Каталог с фотографиями объявлений: server/uploads (заполняется на этапе 3, в git не попадает)
+export const UPLOADS_DIR = fileURLToPath(new URL('../uploads', import.meta.url));

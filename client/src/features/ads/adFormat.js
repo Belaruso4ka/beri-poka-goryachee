@@ -2,7 +2,6 @@ export const STATUS_LABELS = {
   active: 'Активно',
   reserved: 'Забронировано',
   sold: 'Продано',
-  moderation: 'На модерации',
 };
 
 export function formatPrice(price) {

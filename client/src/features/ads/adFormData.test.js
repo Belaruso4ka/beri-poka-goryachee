@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateAd, formToAd } from './adFormData.js';
+import { adToForm, validateAd, formToAd } from './adFormData.js';
 
 const validValues = {
   title: 'Велосипед Stels',
@@ -32,6 +32,18 @@ describe('validateAd', () => {
     expect(validateAd({ ...validValues, price: '1.5' }).price).toBeDefined();
     expect(validateAd({ ...validValues, price: '1000001' }).price).toBeDefined();
     expect(validateAd({ ...validValues, price: '1000000' }).price).toBeUndefined();
+  });
+});
+
+describe('adToForm', () => {
+  it('берёт категорию из вложенного объекта ответа сервера', () => {
+    const ad = {
+      id: 7, title: 'Санки', price: 0, status: 'active', city: 'Брест', description: '',
+      category: { id: 7, name: 'Детские товары' }, owner: { id: 1, name: 'Анна', city: 'Брест' },
+    };
+    expect(adToForm(ad)).toEqual({
+      title: 'Санки', categoryId: '7', price: '0', status: 'active', city: 'Брест', description: '',
+    });
   });
 });
 

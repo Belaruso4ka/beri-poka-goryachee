@@ -1,4 +1,5 @@
-import { HttpError, NotFoundError } from '../errors.js';
+import { AccountBlockedError, HttpError, NotFoundError } from '../errors.js';
+import { logEvent } from '../logger.js';
 
 // Тексты для ошибок, которые создаёт сам Express при чтении тела запроса (поле error.type)
 const BODY_ERROR_MESSAGES = {
@@ -14,8 +15,13 @@ export function notFoundHandler(req, res, next) {
 // Express отличает обработчик ошибок от обычного middleware по четырём параметрам
 export function errorHandler(error, req, res, _next) {
   if (error instanceof HttpError) {
+    // Попытка входа или запроса заблокированного пользователя — событие auth.blocked (таблица 2.14).
+    // Пишется здесь, в одном месте, и для входа, и для запроса со старым токеном
+    if (error instanceof AccountBlockedError) logEvent(req, 'auth.blocked', { userId: error.userId }, 'warn');
+
     const body = { message: error.message };
     if (error.details) body.details = error.details;
+    if (error.code) body.code = error.code;
     res.status(error.status).json(body);
     return;
   }
@@ -26,7 +32,8 @@ export function errorHandler(error, req, res, _next) {
     return;
   }
 
-  // Всё остальное — ошибка в коде сервера: подробности и стек только в консоль, клиенту — общий текст
-  console.error(error);
+  // Всё остальное — ошибка в коде сервера. res.err подхватит pino-http: ошибка со стеком попадёт
+  // в запись об этом запросе (уровень error). Клиенту — только общий текст
+  res.err = error;
   res.status(500).json({ message: 'Внутренняя ошибка сервера' });
 }

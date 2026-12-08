@@ -1,13 +1,81 @@
 import { prisma } from '../db.js';
-import { NotFoundError, ValidationError } from '../errors.js';
+import { ForbiddenError, NotFoundError, fieldError } from '../errors.js';
+import { CATALOG_STATUSES } from '../schemas/ads.js';
 
-// В ответах объявление всегда идёт вместе с категорией: клиенту не нужен второй запрос за её названием
-const withCategory = { category: true };
+// Вместе с объявлением всегда загружаются категория и продавец: клиенту не нужен второй запрос.
+// owner.isBlocked нужен для проверки видимости, в ответ он не попадает (toAdResponse)
+const adInclude = {
+  category: { select: { id: true, name: true } },
+  owner: { select: { id: true, name: true, city: true, isBlocked: true } },
+};
+
+// Публичное объявление: опубликовано и владелец не заблокирован (подраздел 2.1.5)
+const publicWhere = { moderationStatus: 'published', owner: { isBlocked: false } };
+
+const SORT_ORDER = {
+  new: [{ createdAt: 'desc' }, { id: 'desc' }],
+  price_asc: [{ price: 'asc' }, { createdAt: 'desc' }],
+  price_desc: [{ price: 'desc' }, { createdAt: 'desc' }],
+};
 
 // LIKE в SQLite не учитывает регистр только для латиницы: «велосипед» не нашёл бы «Велосипед».
 // Поэтому текст для поиска хранится отдельно в нижнем регистре, и запрос тоже приводится к нему
 export function buildSearchText({ title, description, city }) {
   return [title, description, city].join(' ').toLowerCase();
+}
+
+/**
+ * Объявление для ответа API (пример — в подразделе 2.2.3 Проектирования).
+ * Без searchText, без email и блокировки продавца. В списках описание не передаётся
+ */
+function toAdResponse(ad, { withDescription = true } = {}) {
+  const response = {
+    id: ad.id,
+    title: ad.title,
+    description: ad.description,
+    price: ad.price,
+    city: ad.city,
+    status: ad.status,
+    moderationStatus: ad.moderationStatus,
+    blockReason: ad.blockReason,
+    createdAt: ad.createdAt,
+    updatedAt: ad.updatedAt,
+    category: ad.category,
+    owner: { id: ad.owner.id, name: ad.owner.name, city: ad.owner.city },
+  };
+  if (!withDescription) delete response.description;
+  return response;
+}
+
+function isPublic(ad) {
+  return ad.moderationStatus === 'published' && !ad.owner.isBlocked;
+}
+
+// Непубличное объявление видят только владелец и администратор (user — undefined для гостя)
+function canSee(ad, user) {
+  return isPublic(ad) || ad.ownerId === user?.id || user?.role === 'admin';
+}
+
+/**
+ * Находит объявление, видимое пользователю. Невидимое — 404, как и несуществующее:
+ * по ответу нельзя узнать, что заблокированное объявление вообще есть.
+ * Это первая проверка для чтения, изменения и удаления; владение проверяется после неё (правило 1)
+ */
+async function findVisibleAd(id, user) {
+  const ad = await prisma.ad.findUnique({ where: { id }, include: adInclude });
+  if (!ad || !canSee(ad, user)) throw new NotFoundError(`Объявление с id ${id} не найдено`);
+  return ad;
+}
+
+// Изменять объявление может только владелец — даже администратор получает 403 (таблица 2.13)
+function assertOwner(ad, user) {
+  if (ad.ownerId !== user.id) throw new ForbiddenError('Изменять объявление может только его владелец');
+}
+
+// Схема zod проверяет только форму categoryId; есть ли такая категория, знает лишь БД
+async function checkCategoryExists(categoryId) {
+  const category = await prisma.category.findUnique({ where: { id: categoryId } });
+  if (!category) throw fieldError('categoryId', `Категории с id ${categoryId} не существует`);
 }
 
 // Поля объявления из проверенных данных запроса; status и description можно не передавать
@@ -23,70 +91,81 @@ function toAdFields(data) {
   return { ...fields, searchText: buildSearchText(fields) };
 }
 
-// Владение проверяется самим запросом: условие id И ownerId. Чужое объявление не находится — ответ 404,
-// как и для несуществующего, поэтому по ответу нельзя узнать, что объявление с таким id у кого-то есть
-async function getOwnAd(id, ownerId) {
-  const ad = await prisma.ad.findFirst({ where: { id, ownerId }, include: withCategory });
-  if (!ad) throw new NotFoundError(`Объявление с id ${id} не найдено`);
-  return ad;
-}
-
-// Схема zod проверяет только форму categoryId; есть ли такая категория, знает лишь БД
-async function checkCategoryExists(categoryId) {
-  const category = await prisma.category.findUnique({ where: { id: categoryId } });
-  if (category) return;
-  throw new ValidationError('Данные не прошли проверку', [
-    { field: 'categoryId', message: `Категории с id ${categoryId} не существует` },
-  ]);
-}
-
-export async function listAds(ownerId, { q, categoryId, status, limit, offset }) {
-  // Поля со значением undefined Prisma пропускает: без фильтра по категории условие на categoryId не ставится
-  const where = { ownerId, categoryId, status };
-  if (q) where.searchText = { contains: q.toLowerCase() };
-
+async function findPage(where, orderBy, { limit, offset }) {
+  // Число найденных и страница запрашиваются параллельно
   const [items, total] = await Promise.all([
-    prisma.ad.findMany({
-      where,
-      include: withCategory,
-      orderBy: { createdAt: 'desc' },
-      skip: offset,
-      take: limit,
-    }),
+    prisma.ad.findMany({ where, include: adInclude, orderBy, skip: offset, take: limit }),
     prisma.ad.count({ where }),
   ]);
-  return { items, total, limit, offset };
+  return { items: items.map((ad) => toAdResponse(ad, { withDescription: false })), total, limit, offset };
 }
 
-export function getAd(id, ownerId) {
-  return getOwnAd(id, ownerId);
+// Публичный каталог: одинаков для всех, в том числе для администратора (подраздел 2.4.5).
+// Поля со значением undefined Prisma пропускает: без фильтра по категории условие на categoryId не ставится
+export function listCatalog({ q, categoryId, city, priceMin, priceMax, status, sort, limit, offset }) {
+  const where = {
+    ...publicWhere,
+    status: status ?? { in: CATALOG_STATUSES },
+    categoryId,
+    city,
+    price: { gte: priceMin, lte: priceMax },
+  };
+  if (q) where.searchText = { contains: q.toLowerCase() };
+  return findPage(where, SORT_ORDER[sort], { limit, offset });
+}
+
+// «Мои объявления»: свои в любом состоянии, в том числе проданные и заблокированные
+export function listOwnAds(ownerId, { q, categoryId, status, moderationStatus, limit, offset }) {
+  const where = { ownerId, categoryId, status, moderationStatus };
+  if (q) where.searchText = { contains: q.toLowerCase() };
+  return findPage(where, SORT_ORDER.new, { limit, offset });
+}
+
+// Города для фильтра каталога: только из объявлений, которые сейчас видны в каталоге
+export async function listCatalogCities() {
+  const rows = await prisma.ad.findMany({
+    where: { ...publicWhere, status: { in: CATALOG_STATUSES } },
+    select: { city: true },
+    distinct: ['city'],
+  });
+  return rows.map((row) => row.city).sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+export async function getAd(id, user) {
+  return toAdResponse(await findVisibleAd(id, user));
 }
 
 export async function createAd(ownerId, data) {
   await checkCategoryExists(data.categoryId);
-  return prisma.ad.create({
-    data: { ...toAdFields(data), ownerId },
-    include: withCategory,
-  });
+  const ad = await prisma.ad.create({ data: { ...toAdFields(data), ownerId }, include: adInclude });
+  return toAdResponse(ad);
 }
 
 // PUT: объявление заменяется целиком, неуказанные необязательные поля получают значения по умолчанию.
-// createdAt и владелец не меняются
-export async function replaceAd(id, ownerId, data) {
-  await getOwnAd(id, ownerId);
+// createdAt, владелец и статус модерации не меняются
+export async function replaceAd(id, user, data) {
+  assertOwner(await findVisibleAd(id, user), user);
   await checkCategoryExists(data.categoryId);
-  return prisma.ad.update({ where: { id }, data: toAdFields(data), include: withCategory });
+  const ad = await prisma.ad.update({ where: { id }, data: toAdFields(data), include: adInclude });
+  return toAdResponse(ad);
 }
 
 // PATCH: меняются только переданные поля; текст для поиска пересчитывается из итоговых значений
-export async function updateAd(id, ownerId, changes) {
-  const current = await getOwnAd(id, ownerId);
+export async function updateAd(id, user, changes) {
+  const current = await findVisibleAd(id, user);
+  assertOwner(current, user);
   if (changes.categoryId !== undefined) await checkCategoryExists(changes.categoryId);
   const searchText = buildSearchText({ ...current, ...changes });
-  return prisma.ad.update({ where: { id }, data: { ...changes, searchText }, include: withCategory });
+  const ad = await prisma.ad.update({ where: { id }, data: { ...changes, searchText }, include: adInclude });
+  return toAdResponse(ad);
 }
 
-export async function deleteAd(id, ownerId) {
-  await getOwnAd(id, ownerId);
+// Удалить может владелец или администратор; возвращается владелец — для журнала
+export async function deleteAd(id, user) {
+  const ad = await findVisibleAd(id, user);
+  if (ad.ownerId !== user.id && user.role !== 'admin') {
+    throw new ForbiddenError('Удалить объявление может только владелец или администратор');
+  }
   await prisma.ad.delete({ where: { id } });
+  return { ownerId: ad.ownerId };
 }

@@ -1,4 +1,5 @@
-// Схема БД. Адрес базы задаётся в server/prisma.config.js (DATABASE_URL из server/.env), а не здесь
+// Схема БД (Проектирование.md, подраздел 2.1). Адрес базы задаётся в server/prisma.config.js
+// (DATABASE_URL из server/.env), а не здесь. Media, Conversation, Message, Complaint добавятся на этапе 3
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,35 +8,65 @@ datasource db {
   provider = "sqlite"
 }
 
+// В SQLite перечисления хранятся как текст; допустимые значения проверяет Prisma Client (таблица 2.8)
+enum Role {
+  user
+  admin
+}
+
+// Состояние сделки — меняет владелец
+enum AdStatus {
+  active
+  reserved
+  sold
+}
+
+// Результат модерации — меняет только администратор
+enum ModerationStatus {
+  published
+  blocked
+}
+
 model User {
   id           Int      @id @default(autoincrement())
   email        String   @unique
   passwordHash String
-  role         String   @default("user")
+  name         String
+  city         String?
+  role         Role     @default(user)
+  // Заблокированный не может войти, его токен даёт 403, его объявления скрыты (подраздел 2.3)
+  isBlocked    Boolean  @default(false)
   createdAt    DateTime @default(now())
   ads          Ad[]
 }
 
 model Category {
   id   Int    @id @default(autoincrement())
-  name String
+  name String @unique
   ads  Ad[]
 }
 
 model Ad {
-  id          Int      @id @default(autoincrement())
-  title       String
-  price       Int
-  status      String   @default("active")
-  city        String
-  description String   @default("")
+  id               Int              @id @default(autoincrement())
+  title            String
+  description      String           @default("")
+  price            Int
+  city             String
+  status           AdStatus         @default(active)
+  moderationStatus ModerationStatus @default(published)
+  blockReason      String?
+  blockedAt        DateTime?
   // Заголовок, описание и город в нижнем регистре — для поиска без учёта регистра (см. services/ads.js)
-  searchText  String
-  createdAt   DateTime @default(now())
-  categoryId  Int
-  category    Category @relation(fields: [categoryId], references: [id])
-  ownerId     Int
-  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  searchText       String
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  categoryId       Int
+  category         Category         @relation(fields: [categoryId], references: [id])
+  ownerId          Int
+  owner            User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
+  // Каталог: опубликованные и непроданные, новые сверху (таблица 2.10)
+  @@index([moderationStatus, status, createdAt])
+  @@index([categoryId])
   @@index([ownerId])
 }

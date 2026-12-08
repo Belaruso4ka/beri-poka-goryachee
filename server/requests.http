@@ -1,31 +1,45 @@
-# Запросы для демонстрации ЛР06 в VS Code: расширение REST Client (humao.rest-client).
+# Запросы для проверки API в VS Code: расширение REST Client (humao.rest-client).
 # Над каждым запросом появляется ссылка «Send Request».
-# Перед серией выполнить npm run db:seed (сбрасывает БД к стартовому набору) и запустить сервер.
+# Перед серией выполнить из папки src: npm run db:seed (сбрасывает БД к демо-данным) и запустить сервер.
 # Токены не копируются вручную: запрос с пометкой # @name запоминает ответ, а {{имя.response.body.token}} берёт из него токен.
 # Поэтому запросы выполнять по порядку, начиная с 1.
 
 @baseUrl = http://localhost:3000/api
 
-### 1. Регистрация новой пользовательницы (201, в ответе токен)
-# @name signupVera
-POST {{baseUrl}}/auth/signup
+### ── Регистрация и вход ──────────────────────────────────────────────
+
+### 1. Регистрация с именем и городом (201, в ответе токен; город станет «Гродно»)
+# @name registerVera
+POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
 {
   "email": "vera@example.com",
-  "password": "vera12345"
+  "password": "vera12345",
+  "name": "Вера",
+  "city": "гродно"
 }
 
-### 2. Повторная регистрация с тем же email (409)
-POST {{baseUrl}}/auth/signup
+### 2. Повторная регистрация с тем же email в другом регистре (409)
+POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
 {
   "email": "Vera@Example.com",
-  "password": "vera12345"
+  "password": "vera12345",
+  "name": "Вера"
 }
 
-### 3. Вход Анны (200, токен)
+### 3. Регистрация без имени (400, details: поле name)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "noname@example.com",
+  "password": "noname12345"
+}
+
+### 4. Вход Анны (200, токен)
 # @name loginAnna
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -35,7 +49,7 @@ Content-Type: application/json
   "password": "anna12345"
 }
 
-### 4. Вход Бориса (200, токен)
+### 5. Вход Бориса (200, токен)
 # @name loginBoris
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
@@ -45,7 +59,17 @@ Content-Type: application/json
   "password": "boris12345"
 }
 
-### 5. Вход с неверным паролем (401)
+### 6. Вход администратора (200, токен, role: admin)
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "admin12345"
+}
+
+### 7. Вход с неверным паролем (401)
 POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
@@ -54,22 +78,68 @@ Content-Type: application/json
   "password": "wrong-password"
 }
 
-### 6. Список без токена (401)
-GET {{baseUrl}}/ads
+### 8. Заблокированный Виктор, неверный пароль (401 — о блокировке не сообщается)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
 
-### 7. Список с недействительным токеном (401)
+{
+  "email": "viktor@example.com",
+  "password": "wrong-password"
+}
+
+### 9. Заблокированный Виктор, верный пароль (403, code: ACCOUNT_BLOCKED)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "viktor@example.com",
+  "password": "viktor12345"
+}
+
+### ── Публичный каталог (без токена) ─────────────────────────────────
+
+### 10. Каталог гостя (200, total 32: без проданных, заблокированного № 18 и объявлений Виктора)
+GET {{baseUrl}}/ads?limit=5
+
+### 11. Поиск без учёта регистра (200): q=ВЕЛОСИПЕД в URL-кодировке находит «Велосипед…»
+GET {{baseUrl}}/ads?q=%D0%92%D0%95%D0%9B%D0%9E%D0%A1%D0%98%D0%9F%D0%95%D0%94
+
+### 12. Фильтры и сортировка (200): Брест, до 50 BYN, сначала дешёвые
+GET {{baseUrl}}/ads?city=%D0%91%D1%80%D0%B5%D1%81%D1%82&priceMax=50&sort=price_asc
+
+### 13. Только «даром» (200, priceMax=0)
+GET {{baseUrl}}/ads?priceMax=0
+
+### 14. priceMin больше priceMax (400, details: поле priceMin)
+GET {{baseUrl}}/ads?priceMin=200&priceMax=100
+
+### 15. Города для фильтра (200, массив строк)
+GET {{baseUrl}}/ads/cities
+
+### 16. Проданное объявление открывается по ссылке (200, status: sold)
+GET {{baseUrl}}/ads/10
+
+### 17. Заблокированное объявление гостю не видно (404)
+GET {{baseUrl}}/ads/18
+
+### 18. Объявление заблокированного Виктора гостю не видно (404)
+GET {{baseUrl}}/ads/37
+
+### 19. Недействительный токен даже на открытом маршруте (401)
 GET {{baseUrl}}/ads
 Authorization: Bearer not-a-real-token
 
-### 8. Список объявлений Анны (200, только её объявления: total 18, ownerId 1)
-GET {{baseUrl}}/ads?limit=5
-Authorization: Bearer {{loginAnna.response.body.token}}
+### ── Свои объявления ─────────────────────────────────────────────────
 
-### 9. Поиск без учёта регистра среди своих (200): q=ВЕЛОСИПЕД в URL-кодировке находит «Велосипед…»
-GET {{baseUrl}}/ads?q=%D0%92%D0%95%D0%9B%D0%9E%D0%A1%D0%98%D0%9F%D0%95%D0%94
-Authorization: Bearer {{loginAnna.response.body.token}}
+### 20. Мои объявления Бориса (200, total 18, в том числе заблокированное № 18)
+GET {{baseUrl}}/ads/my?limit=5
+Authorization: Bearer {{loginBoris.response.body.token}}
 
-### 10. Анна создаёт объявление (201, ownerId 1)
+### 21. Борис видит своё заблокированное объявление с причиной (200)
+GET {{baseUrl}}/ads/18
+Authorization: Bearer {{loginBoris.response.body.token}}
+
+### 22. Анна публикует объявление (201, Location, moderationStatus: published)
 # @name createAd
 POST {{baseUrl}}/ads
 Authorization: Bearer {{loginAnna.response.body.token}}
@@ -83,11 +153,7 @@ Content-Type: application/json
   "description": "Деревянные, со спинкой."
 }
 
-### 11. Анна читает своё объявление (200)
-GET {{baseUrl}}/ads/{{createAd.response.body.id}}
-Authorization: Bearer {{loginAnna.response.body.token}}
-
-### 12. Анна заменяет объявление целиком (200)
+### 23. Анна заменяет объявление целиком (200)
 PUT {{baseUrl}}/ads/{{createAd.response.body.id}}
 Authorization: Bearer {{loginAnna.response.body.token}}
 Content-Type: application/json
@@ -99,7 +165,7 @@ Content-Type: application/json
   "city": "Кобрин"
 }
 
-### 13. Анна меняет цену и статус (200)
+### 24. Анна меняет цену и состояние (200)
 PATCH {{baseUrl}}/ads/{{createAd.response.body.id}}
 Authorization: Bearer {{loginAnna.response.body.token}}
 Content-Type: application/json
@@ -109,11 +175,11 @@ Content-Type: application/json
   "status": "reserved"
 }
 
-### 14. Борис пытается прочитать объявление Анны (404)
+### 25. Борис читает объявление Анны (200: объявление публичное)
 GET {{baseUrl}}/ads/{{createAd.response.body.id}}
 Authorization: Bearer {{loginBoris.response.body.token}}
 
-### 15. Борис пытается изменить объявление Анны (404)
+### 26. Борис пытается изменить объявление Анны (403: видно, но чужое)
 PATCH {{baseUrl}}/ads/{{createAd.response.body.id}}
 Authorization: Bearer {{loginBoris.response.body.token}}
 Content-Type: application/json
@@ -122,19 +188,25 @@ Content-Type: application/json
   "price": 1
 }
 
-### 16. Борис пытается удалить объявление Анны (404)
-DELETE {{baseUrl}}/ads/{{createAd.response.body.id}}
-Authorization: Bearer {{loginBoris.response.body.token}}
-
-### 17. Список Веры (200, пусто: total 0)
-GET {{baseUrl}}/ads
-Authorization: Bearer {{signupVera.response.body.token}}
-
-### 18. Анна удаляет своё объявление (204)
-DELETE {{baseUrl}}/ads/{{createAd.response.body.id}}
+### 27. Анна пытается изменить заблокированное объявление Бориса (404: сначала видимость, потом владение)
+PATCH {{baseUrl}}/ads/18
 Authorization: Bearer {{loginAnna.response.body.token}}
+Content-Type: application/json
 
-### 19. Ошибка валидации (422): нарушены правила полей, ownerId передавать нельзя
+{
+  "price": 1
+}
+
+### 28. Администратор пытается изменить объявление Анны (403: менять может только владелец)
+PATCH {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginAdmin.response.body.token}}
+Content-Type: application/json
+
+{
+  "price": 1
+}
+
+### 29. Ошибки проверки (400, details): заголовок короткий, цена дробная, ownerId передавать нельзя
 POST {{baseUrl}}/ads
 Authorization: Bearer {{loginAnna.response.body.token}}
 Content-Type: application/json
@@ -147,6 +219,97 @@ Content-Type: application/json
   "ownerId": 2
 }
 
-### 20. Справочник категорий (200)
-GET {{baseUrl}}/categories
+### 30. Администратор удаляет объявление Анны (204: удалять может любое)
+DELETE {{baseUrl}}/ads/{{createAd.response.body.id}}
+Authorization: Bearer {{loginAdmin.response.body.token}}
+
+### ── Профиль ─────────────────────────────────────────────────────────
+
+### 31. Профиль Веры (200)
+GET {{baseUrl}}/users/me
+Authorization: Bearer {{registerVera.response.body.token}}
+
+### 32. Вера меняет имя и город (200)
+PATCH {{baseUrl}}/users/me
+Authorization: Bearer {{registerVera.response.body.token}}
+Content-Type: application/json
+
+{
+  "name": "Вера Н.",
+  "city": "Брест"
+}
+
+### 33. Смена пароля с неверным текущим (400, details: поле currentPassword)
+PUT {{baseUrl}}/users/me/password
+Authorization: Bearer {{registerVera.response.body.token}}
+Content-Type: application/json
+
+{
+  "currentPassword": "wrong-password",
+  "newPassword": "vera54321"
+}
+
+### ── Администрирование ──────────────────────────────────────────────
+
+### 34. Список пользователей обычным пользователем (403)
+GET {{baseUrl}}/users
 Authorization: Bearer {{loginAnna.response.body.token}}
+
+### 35. Список заблокированных пользователей (200: Виктор)
+GET {{baseUrl}}/users?isBlocked=true
+Authorization: Bearer {{loginAdmin.response.body.token}}
+
+### 36. Администратор блокирует Веру (200, isBlocked: true)
+PATCH {{baseUrl}}/users/{{registerVera.response.body.user.id}}
+Authorization: Bearer {{loginAdmin.response.body.token}}
+Content-Type: application/json
+
+{
+  "isBlocked": true
+}
+
+### 37. Прежний токен Веры (403, code: ACCOUNT_BLOCKED — блокировка действует сразу)
+GET {{baseUrl}}/users/me
+Authorization: Bearer {{registerVera.response.body.token}}
+
+### 38. Администратор пытается заблокировать себя (400)
+PATCH {{baseUrl}}/users/{{loginAdmin.response.body.user.id}}
+Authorization: Bearer {{loginAdmin.response.body.token}}
+Content-Type: application/json
+
+{
+  "isBlocked": true
+}
+
+### 39. Категории — открыты всем (200)
+GET {{baseUrl}}/categories
+
+### 40. Создать категорию обычным пользователем (403)
+POST {{baseUrl}}/categories
+Authorization: Bearer {{loginAnna.response.body.token}}
+Content-Type: application/json
+
+{
+  "name": "Музыкальные инструменты"
+}
+
+### 41. Администратор создаёт категорию (201, Location)
+# @name createCategory
+POST {{baseUrl}}/categories
+Authorization: Bearer {{loginAdmin.response.body.token}}
+Content-Type: application/json
+
+{
+  "name": "Музыкальные инструменты"
+}
+
+### 42. Удалить категорию с объявлениями (409)
+DELETE {{baseUrl}}/categories/1
+Authorization: Bearer {{loginAdmin.response.body.token}}
+
+### 43. Удалить пустую категорию (204)
+DELETE {{baseUrl}}/categories/{{createCategory.response.body.id}}
+Authorization: Bearer {{loginAdmin.response.body.token}}
+
+### 44. Проверка работоспособности (200)
+GET {{baseUrl}}/health
