@@ -1,5 +1,6 @@
 import swaggerJSDoc from 'swagger-jsdoc';
-import { AD_STATUSES, MAX_PRICE, MODERATION_STATUSES } from '../schemas/ads.js';
+import { AD_STATUSES, MAX_AD_PHOTOS, MAX_PRICE, MODERATION_STATUSES } from '../schemas/ads.js';
+import { COMPLAINT_REASONS, COMPLAINT_STATUSES, DECISIONS } from '../schemas/moderation.js';
 import { ROLES } from '../schemas/users.js';
 import { PORT } from '../config.js';
 
@@ -14,7 +15,31 @@ const adEditableFields = {
   status: { $ref: '#/components/schemas/AdStatus' },
   city: { type: 'string', minLength: 2, maxLength: 50, example: 'Брест', description: 'Первая буква приводится к заглавной' },
   description: { type: 'string', maxLength: 1000, default: '', example: 'Катался два сезона, весной заменил цепь.' },
+  mediaIds: {
+    type: 'array',
+    maxItems: MAX_AD_PHOTOS,
+    uniqueItems: true,
+    items: { type: 'integer', minimum: 1 },
+    example: [51],
+    description: 'id загруженных (POST /api/uploads) своих фотографий в порядке показа, первая — обложка',
+  },
 };
+
+// Поля объявления в ответах, общие для карточки и элемента списка. categoryId в ответе нет — вместо него
+// вложенный объект category; описание и галерея есть только в карточке
+const adResponseFields = {
+  title: adEditableFields.title,
+  price: adEditableFields.price,
+  status: adEditableFields.status,
+  city: adEditableFields.city,
+};
+
+const idName = (exampleId, exampleName) => ({
+  type: 'object',
+  properties: { id: { type: 'integer', example: exampleId }, name: { type: 'string', example: exampleName } },
+});
+const coverUrl = { type: 'string', nullable: true, example: '/uploads/seed-1-0.svg', description: 'Адрес обложки; null — фотографий нет' };
+const dateTime = { type: 'string', format: 'date-time' };
 
 const userName = { type: 'string', minLength: 2, maxLength: 50, example: 'Анна' };
 const userCity = { type: 'string', nullable: true, minLength: 2, maxLength: 50, example: 'Брест', description: 'Необязателен' };
@@ -43,7 +68,7 @@ export const openapiSpec = swaggerJSDoc({
     openapi: '3.0.3',
     info: {
       title: 'Бери, пока горячее — API объявлений',
-      version: '0.9.0',
+      version: '0.10.0',
       description: 'REST API курсовой работы «Бери, пока горячее». Каталог, карточка объявления, категории '
         + 'и города открыты всем; остальные операции требуют токен: получите его в /api/auth/login '
         + '(например, anna@example.com / anna12345 или admin@example.com / admin12345) и нажмите Authorize. '
@@ -55,7 +80,10 @@ export const openapiSpec = swaggerJSDoc({
       { name: 'Auth', description: 'Регистрация и вход' },
       { name: 'Users', description: 'Профиль; управление пользователями (администратор)' },
       { name: 'Categories', description: 'Справочник категорий' },
-      { name: 'Ads', description: 'Каталог и объявления' },
+      { name: 'Ads', description: 'Каталог, объявления, похожие объявления' },
+      { name: 'Uploads', description: 'Фотографии объявлений' },
+      { name: 'Chats', description: 'Диалоги покупателя и продавца' },
+      { name: 'Moderation', description: 'Жалобы и модерация объявлений' },
       { name: 'Health', description: 'Проверка работоспособности' },
     ],
     // Требование по умолчанию для всех операций. У открытых оно необязательное ([{}, bearerAuth]),
@@ -163,22 +191,48 @@ export const openapiSpec = swaggerJSDoc({
           description: 'Продавец; email не раскрывается',
           properties: { id: { type: 'integer', example: 1 }, name: userName, city: userCity },
         },
-        Ad: {
+        AdBase: {
           type: 'object',
+          description: 'Поля, общие для карточки и элемента списка',
           properties: {
             id: { type: 'integer', example: 37 },
-            ...adEditableFields,
+            ...adResponseFields,
             moderationStatus: { $ref: '#/components/schemas/ModerationStatus' },
             blockReason: { type: 'string', nullable: true, description: 'Причина блокировки; null у опубликованного' },
-            createdAt: { type: 'string', format: 'date-time', description: 'Ставит сервер при создании' },
-            updatedAt: { type: 'string', format: 'date-time', description: 'Обновляется при каждом изменении' },
+            createdAt: { ...dateTime, description: 'Ставит сервер при создании' },
+            updatedAt: { ...dateTime, description: 'Обновляется при каждом изменении' },
             category: { $ref: '#/components/schemas/Category' },
             owner: { $ref: '#/components/schemas/AdOwner' },
           },
         },
+        MediaItem: {
+          type: 'object',
+          description: 'Фотография в галерее; position 0 — обложка',
+          properties: {
+            id: { type: 'integer', example: 51 },
+            url: { type: 'string', example: '/uploads/6f1d2c0e-3b7a-4c55-9e0d-2f4c8a1b9d70.jpg' },
+            position: { type: 'integer', minimum: 0, maximum: MAX_AD_PHOTOS - 1, example: 0 },
+          },
+        },
+        Ad: {
+          description: 'Карточка объявления: с описанием и галереей',
+          allOf: [
+            { $ref: '#/components/schemas/AdBase' },
+            {
+              type: 'object',
+              properties: {
+                description: adEditableFields.description,
+                media: { type: 'array', items: { $ref: '#/components/schemas/MediaItem' } },
+              },
+            },
+          ],
+        },
         AdListItem: {
-          description: 'Объявление в списке: те же поля, что у Ad, но без description',
-          allOf: [{ $ref: '#/components/schemas/Ad' }],
+          description: 'Объявление в списке: без description, вместо галереи — адрес обложки',
+          allOf: [
+            { $ref: '#/components/schemas/AdBase' },
+            { type: 'object', properties: { coverUrl } },
+          ],
         },
         AdInput: {
           type: 'object',
@@ -193,6 +247,142 @@ export const openapiSpec = swaggerJSDoc({
           example: { price: 280, status: 'reserved' },
         },
         AdList: page('#/components/schemas/AdListItem', 30),
+        UploadResult: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', description: 'Передаётся в mediaIds объявления', example: 51 },
+            url: { type: 'string', example: '/uploads/6f1d2c0e-3b7a-4c55-9e0d-2f4c8a1b9d70.jpg' },
+          },
+        },
+        ChatInput: {
+          type: 'object',
+          required: ['adId'],
+          additionalProperties: false,
+          properties: { adId: { type: 'integer', minimum: 1, example: 1 } },
+        },
+        Chat: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', example: 1 },
+            ad: {
+              type: 'object',
+              nullable: true,
+              description: 'null — объявление удалено, переписка сохранилась',
+              properties: {
+                id: { type: 'integer', example: 1 },
+                title: { type: 'string', example: 'Велосипед Stels Navigator 500' },
+                coverUrl,
+              },
+            },
+            companion: { ...idName(2, 'Борис'), description: 'Второй участник диалога' },
+            lastMessage: {
+              type: 'object',
+              nullable: true,
+              description: 'null — сообщений ещё нет',
+              properties: {
+                text: { type: 'string', example: 'Можно посмотреть завтра?' },
+                createdAt: dateTime,
+                senderId: { type: 'integer', example: 2 },
+              },
+            },
+            unreadCount: { type: 'integer', minimum: 0, example: 1, description: 'Сообщения собеседника новее своей отметки прочтения' },
+          },
+        },
+        MessageInput: {
+          type: 'object',
+          required: ['text'],
+          additionalProperties: false,
+          properties: { text: { type: 'string', minLength: 1, maxLength: 1000, example: 'Здравствуйте! Ещё продаётся?' } },
+        },
+        Message: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', example: 4 },
+            text: { type: 'string', example: 'Можно посмотреть завтра?' },
+            createdAt: dateTime,
+            senderId: { type: 'integer', example: 2 },
+          },
+        },
+        MessagePage: {
+          type: 'object',
+          properties: {
+            items: { type: 'array', description: 'По возрастанию времени', items: { $ref: '#/components/schemas/Message' } },
+            hasMore: { type: 'boolean', description: 'Есть более ранние сообщения: запросить с before = id первого из items' },
+            companionLastReadAt: { ...dateTime, nullable: true, description: 'Когда собеседник последний раз открывал диалог' },
+          },
+        },
+        ComplaintReason: { type: 'string', enum: COMPLAINT_REASONS, description: 'spam, мошенничество, запрещённый товар, неверная категория, другое' },
+        ComplaintStatus: { type: 'string', enum: COMPLAINT_STATUSES, default: 'open' },
+        ComplaintInput: {
+          type: 'object',
+          required: ['adId', 'reason'],
+          additionalProperties: false,
+          properties: {
+            adId: { type: 'integer', minimum: 1, example: 7 },
+            reason: { $ref: '#/components/schemas/ComplaintReason' },
+            comment: { type: 'string', nullable: true, maxLength: 500, description: 'При reason = other обязателен, от 5 символов' },
+          },
+          example: { adId: 7, reason: 'spam' },
+        },
+        ComplaintDecision: {
+          type: 'object',
+          required: ['decision'],
+          additionalProperties: false,
+          properties: {
+            decision: { type: 'string', enum: DECISIONS },
+            comment: { type: 'string', nullable: true, maxLength: 500, description: 'При block обязателен (5–500 символов) и становится причиной блокировки' },
+          },
+          example: { decision: 'block', comment: 'Объявление-дубликат, повторяется трижды' },
+        },
+        Complaint: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', example: 3 },
+            reason: { $ref: '#/components/schemas/ComplaintReason' },
+            comment: { type: 'string', nullable: true },
+            status: { $ref: '#/components/schemas/ComplaintStatus' },
+            decisionComment: { type: 'string', nullable: true, description: 'Комментарий администратора' },
+            createdAt: dateTime,
+            resolvedAt: { ...dateTime, nullable: true },
+            ad: {
+              type: 'object',
+              properties: {
+                id: { type: 'integer', example: 7 },
+                title: { type: 'string', example: 'Детская коляска 2 в 1' },
+                status: { $ref: '#/components/schemas/AdStatus' },
+                moderationStatus: { $ref: '#/components/schemas/ModerationStatus' },
+                blockReason: { type: 'string', nullable: true },
+                coverUrl,
+                owner: idName(1, 'Анна'),
+              },
+            },
+            author: idName(2, 'Борис'),
+            resolvedBy: { ...idName(3, 'Администратор'), nullable: true },
+          },
+        },
+        ComplaintList: page('#/components/schemas/Complaint', 2),
+        ModerationAdPatch: {
+          oneOf: [
+            {
+              type: 'object',
+              title: 'Заблокировать',
+              required: ['moderationStatus', 'reason'],
+              additionalProperties: false,
+              properties: {
+                moderationStatus: { type: 'string', enum: ['blocked'] },
+                reason: { type: 'string', minLength: 5, maxLength: 500, example: 'Запрещённый товар' },
+              },
+            },
+            {
+              type: 'object',
+              title: 'Разблокировать',
+              required: ['moderationStatus'],
+              additionalProperties: false,
+              properties: { moderationStatus: { type: 'string', enum: ['published'] } },
+            },
+          ],
+          example: { moderationStatus: 'blocked', reason: 'Запрещённый товар' },
+        },
         Health: {
           type: 'object',
           properties: {
@@ -237,9 +427,11 @@ export const openapiSpec = swaggerJSDoc({
         NotFound: errorResponse('Ресурс не найден или скрыт от запрашивающего', {
           message: 'Объявление с id 999 не найдено',
         }),
-        Conflict: errorResponse('Конфликт с текущим состоянием: email или название заняты, в категории есть объявления', {
-          message: 'Пользователь с таким email уже зарегистрирован',
+        Conflict: errorResponse('Конфликт с текущим состоянием: email или название заняты, в категории есть объявления, '
+          + 'повторная жалоба, жалоба уже рассмотрена, новый диалог по проданному объявлению', {
+          message: 'Жалоба уже рассмотрена',
         }),
+        PayloadTooLarge: errorResponse('Файл больше 2 МБ', { message: 'Файл больше 2 МБ' }),
         TooManyRequests: errorResponse('Слишком много попыток входа и регистрации', {
           message: 'Слишком много попыток, повторите через 15 минут',
         }),

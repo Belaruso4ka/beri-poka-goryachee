@@ -21,7 +21,10 @@ export default function EditAdPage() {
   async function handleSubmit(ad) {
     setServerError('');
     try {
-      await updateAd({ id, ...ad }).unwrap();
+      // PUT заменяет объявление целиком: без mediaIds сервер открепил бы все фотографии.
+      // Пока в форме нет фото (этап 4), отправляем текущий набор без изменений
+      const mediaIds = adQuery.data.media.map((media) => media.id);
+      await updateAd({ id, ...ad, mediaIds }).unwrap();
       dispatch(notify('Изменения сохранены'));
       navigate(`/ads/${id}`);
     } catch (saveError) {

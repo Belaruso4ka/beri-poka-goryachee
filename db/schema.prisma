@@ -1,5 +1,5 @@
-// Схема БД (Проектирование.md, подраздел 2.1). Адрес базы задаётся в server/prisma.config.js
-// (DATABASE_URL из server/.env), а не здесь. Media, Conversation, Message, Complaint добавятся на этапе 3
+// Схема БД (Проектирование.md, подраздел 2.1): семь сущностей, перечисления — таблица 2.8, индексы — таблица 2.10.
+// Адрес базы задаётся в server/prisma.config.js (DATABASE_URL из server/.env), а не здесь
 generator client {
   provider = "prisma-client-js"
 }
@@ -27,17 +27,40 @@ enum ModerationStatus {
   blocked
 }
 
+// Причина жалобы
+enum ComplaintReason {
+  spam
+  fraud
+  prohibited
+  wrong_category
+  other
+}
+
+// Состояние жалобы: open → resolved (объявление заблокировано) или rejected
+enum ComplaintStatus {
+  open
+  resolved
+  rejected
+}
+
 model User {
-  id           Int      @id @default(autoincrement())
-  email        String   @unique
-  passwordHash String
-  name         String
-  city         String?
-  role         Role     @default(user)
+  id                  Int            @id @default(autoincrement())
+  email               String         @unique
+  passwordHash        String
+  name                String
+  city                String?
+  role                Role           @default(user)
   // Заблокированный не может войти, его токен даёт 403, его объявления скрыты (подраздел 2.3)
-  isBlocked    Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  ads          Ad[]
+  isBlocked           Boolean        @default(false)
+  createdAt           DateTime       @default(now())
+  ads                 Ad[]
+  media               Media[]
+  // Две связи с одной таблицей различаются именами: пользователь бывает и покупателем, и продавцом
+  buyerConversations  Conversation[] @relation("ConversationBuyer")
+  sellerConversations Conversation[] @relation("ConversationSeller")
+  messages            Message[]
+  complaints          Complaint[]    @relation("ComplaintAuthor")
+  resolvedComplaints  Complaint[]    @relation("ComplaintResolver")
 }
 
 model Category {
@@ -64,9 +87,85 @@ model Ad {
   category         Category         @relation(fields: [categoryId], references: [id])
   ownerId          Int
   owner            User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  media            Media[]
+  conversations    Conversation[]
+  complaints       Complaint[]
 
   // Каталог: опубликованные и непроданные, новые сверху (таблица 2.10)
   @@index([moderationStatus, status, createdAt])
   @@index([categoryId])
   @@index([ownerId])
+}
+
+// Фотография. Адрес не хранится: файл отдаётся как /uploads/<filename>.
+// adId = NULL — файл загружен, но ещё не прикреплён к объявлению (через сутки его удалит очистка)
+model Media {
+  id        Int      @id @default(autoincrement())
+  filename  String   @unique
+  mime      String
+  size      Int
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  ownerId   Int
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  adId      Int?
+  // Запись удаляется вместе с объявлением; файл удаляет сервис (таблица 2.9)
+  ad        Ad?      @relation(fields: [adId], references: [id], onDelete: Cascade)
+
+  @@index([adId])
+}
+
+// Диалог покупателя с продавцом по объявлению. При удалении объявления переписка остаётся (adId = NULL)
+model Conversation {
+  id               Int       @id @default(autoincrement())
+  adId             Int?
+  ad               Ad?       @relation(fields: [adId], references: [id], onDelete: SetNull)
+  buyerId          Int
+  buyer            User      @relation("ConversationBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  sellerId         Int
+  seller           User      @relation("ConversationSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+  createdAt        DateTime  @default(now())
+  lastMessageAt    DateTime?
+  // Отметки прочтения: непрочитанные — сообщения собеседника новее своей отметки (подраздел 2.4.3)
+  buyerLastReadAt  DateTime?
+  sellerLastReadAt DateTime?
+  messages         Message[]
+
+  // У покупателя по одному объявлению один диалог: «найти или создать» опирается на этот индекс
+  @@unique([adId, buyerId])
+  @@index([buyerId])
+  @@index([sellerId])
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  text           String
+  createdAt      DateTime     @default(now())
+  conversationId Int
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       Int
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model Complaint {
+  id              Int             @id @default(autoincrement())
+  reason          ComplaintReason
+  comment         String?
+  status          ComplaintStatus @default(open)
+  decisionComment String?
+  createdAt       DateTime        @default(now())
+  resolvedAt      DateTime?
+  adId            Int
+  ad              Ad              @relation(fields: [adId], references: [id], onDelete: Cascade)
+  authorId        Int
+  author          User            @relation("ComplaintAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  resolvedById    Int?
+  resolvedBy      User?           @relation("ComplaintResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  // Одна жалоба от пользователя на объявление: повтор нарушит уникальность (409)
+  @@unique([adId, authorId])
+  // Очередь открытых жалоб, старые сверху
+  @@index([status, createdAt])
 }

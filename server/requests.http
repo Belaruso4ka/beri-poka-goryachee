@@ -1,10 +1,12 @@
 # Запросы для проверки API в VS Code: расширение REST Client (humao.rest-client).
 # Над каждым запросом появляется ссылка «Send Request».
-# Перед серией выполнить из папки src: npm run db:seed (сбрасывает БД к демо-данным) и запустить сервер.
-# Токены не копируются вручную: запрос с пометкой # @name запоминает ответ, а {{имя.response.body.token}} берёт из него токен.
-# Поэтому запросы выполнять по порядку, начиная с 1.
+# Перед серией выполнить из папки src: npm run db:seed (сбрасывает БД и фотографии к демо-данным) и запустить сервер.
+# Токены не копируются вручную: запрос с пометкой # @name запоминает ответ, а {{имя.response.body.$.token}} берёт из него токен.
+# Поэтому запросы выполнять по порядку, начиная с 1. В скобках в заголовке — ожидаемый код ответа.
+# Сценарий приёмки «публикация → жалоба → модерация» — запросы 55–68.
 
-@baseUrl = http://localhost:3000/api
+@origin = http://localhost:3000
+@baseUrl = {{origin}}/api
 
 ### ── Регистрация и вход ──────────────────────────────────────────────
 
@@ -133,16 +135,16 @@ Authorization: Bearer not-a-real-token
 
 ### 20. Мои объявления Бориса (200, total 18, в том числе заблокированное № 18)
 GET {{baseUrl}}/ads/my?limit=5
-Authorization: Bearer {{loginBoris.response.body.token}}
+Authorization: Bearer {{loginBoris.response.body.$.token}}
 
 ### 21. Борис видит своё заблокированное объявление с причиной (200)
 GET {{baseUrl}}/ads/18
-Authorization: Bearer {{loginBoris.response.body.token}}
+Authorization: Bearer {{loginBoris.response.body.$.token}}
 
 ### 22. Анна публикует объявление (201, Location, moderationStatus: published)
 # @name createAd
 POST {{baseUrl}}/ads
-Authorization: Bearer {{loginAnna.response.body.token}}
+Authorization: Bearer {{loginAnna.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -154,8 +156,8 @@ Content-Type: application/json
 }
 
 ### 23. Анна заменяет объявление целиком (200)
-PUT {{baseUrl}}/ads/{{createAd.response.body.id}}
-Authorization: Bearer {{loginAnna.response.body.token}}
+PUT {{baseUrl}}/ads/{{createAd.response.body.$.id}}
+Authorization: Bearer {{loginAnna.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -166,8 +168,8 @@ Content-Type: application/json
 }
 
 ### 24. Анна меняет цену и состояние (200)
-PATCH {{baseUrl}}/ads/{{createAd.response.body.id}}
-Authorization: Bearer {{loginAnna.response.body.token}}
+PATCH {{baseUrl}}/ads/{{createAd.response.body.$.id}}
+Authorization: Bearer {{loginAnna.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -176,12 +178,12 @@ Content-Type: application/json
 }
 
 ### 25. Борис читает объявление Анны (200: объявление публичное)
-GET {{baseUrl}}/ads/{{createAd.response.body.id}}
-Authorization: Bearer {{loginBoris.response.body.token}}
+GET {{baseUrl}}/ads/{{createAd.response.body.$.id}}
+Authorization: Bearer {{loginBoris.response.body.$.token}}
 
 ### 26. Борис пытается изменить объявление Анны (403: видно, но чужое)
-PATCH {{baseUrl}}/ads/{{createAd.response.body.id}}
-Authorization: Bearer {{loginBoris.response.body.token}}
+PATCH {{baseUrl}}/ads/{{createAd.response.body.$.id}}
+Authorization: Bearer {{loginBoris.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -190,7 +192,7 @@ Content-Type: application/json
 
 ### 27. Анна пытается изменить заблокированное объявление Бориса (404: сначала видимость, потом владение)
 PATCH {{baseUrl}}/ads/18
-Authorization: Bearer {{loginAnna.response.body.token}}
+Authorization: Bearer {{loginAnna.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -198,8 +200,8 @@ Content-Type: application/json
 }
 
 ### 28. Администратор пытается изменить объявление Анны (403: менять может только владелец)
-PATCH {{baseUrl}}/ads/{{createAd.response.body.id}}
-Authorization: Bearer {{loginAdmin.response.body.token}}
+PATCH {{baseUrl}}/ads/{{createAd.response.body.$.id}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -208,7 +210,7 @@ Content-Type: application/json
 
 ### 29. Ошибки проверки (400, details): заголовок короткий, цена дробная, ownerId передавать нельзя
 POST {{baseUrl}}/ads
-Authorization: Bearer {{loginAnna.response.body.token}}
+Authorization: Bearer {{loginAnna.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -220,18 +222,18 @@ Content-Type: application/json
 }
 
 ### 30. Администратор удаляет объявление Анны (204: удалять может любое)
-DELETE {{baseUrl}}/ads/{{createAd.response.body.id}}
-Authorization: Bearer {{loginAdmin.response.body.token}}
+DELETE {{baseUrl}}/ads/{{createAd.response.body.$.id}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
 
 ### ── Профиль ─────────────────────────────────────────────────────────
 
 ### 31. Профиль Веры (200)
 GET {{baseUrl}}/users/me
-Authorization: Bearer {{registerVera.response.body.token}}
+Authorization: Bearer {{registerVera.response.body.$.token}}
 
 ### 32. Вера меняет имя и город (200)
 PATCH {{baseUrl}}/users/me
-Authorization: Bearer {{registerVera.response.body.token}}
+Authorization: Bearer {{registerVera.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -241,7 +243,7 @@ Content-Type: application/json
 
 ### 33. Смена пароля с неверным текущим (400, details: поле currentPassword)
 PUT {{baseUrl}}/users/me/password
-Authorization: Bearer {{registerVera.response.body.token}}
+Authorization: Bearer {{registerVera.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -253,15 +255,15 @@ Content-Type: application/json
 
 ### 34. Список пользователей обычным пользователем (403)
 GET {{baseUrl}}/users
-Authorization: Bearer {{loginAnna.response.body.token}}
+Authorization: Bearer {{loginAnna.response.body.$.token}}
 
 ### 35. Список заблокированных пользователей (200: Виктор)
 GET {{baseUrl}}/users?isBlocked=true
-Authorization: Bearer {{loginAdmin.response.body.token}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
 
 ### 36. Администратор блокирует Веру (200, isBlocked: true)
-PATCH {{baseUrl}}/users/{{registerVera.response.body.user.id}}
-Authorization: Bearer {{loginAdmin.response.body.token}}
+PATCH {{baseUrl}}/users/{{registerVera.response.body.$.user.id}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -270,11 +272,11 @@ Content-Type: application/json
 
 ### 37. Прежний токен Веры (403, code: ACCOUNT_BLOCKED — блокировка действует сразу)
 GET {{baseUrl}}/users/me
-Authorization: Bearer {{registerVera.response.body.token}}
+Authorization: Bearer {{registerVera.response.body.$.token}}
 
 ### 38. Администратор пытается заблокировать себя (400)
-PATCH {{baseUrl}}/users/{{loginAdmin.response.body.user.id}}
-Authorization: Bearer {{loginAdmin.response.body.token}}
+PATCH {{baseUrl}}/users/{{loginAdmin.response.body.$.user.id}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -286,7 +288,7 @@ GET {{baseUrl}}/categories
 
 ### 40. Создать категорию обычным пользователем (403)
 POST {{baseUrl}}/categories
-Authorization: Bearer {{loginAnna.response.body.token}}
+Authorization: Bearer {{loginAnna.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -296,7 +298,7 @@ Content-Type: application/json
 ### 41. Администратор создаёт категорию (201, Location)
 # @name createCategory
 POST {{baseUrl}}/categories
-Authorization: Bearer {{loginAdmin.response.body.token}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
 Content-Type: application/json
 
 {
@@ -305,11 +307,350 @@ Content-Type: application/json
 
 ### 42. Удалить категорию с объявлениями (409)
 DELETE {{baseUrl}}/categories/1
-Authorization: Bearer {{loginAdmin.response.body.token}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
 
 ### 43. Удалить пустую категорию (204)
-DELETE {{baseUrl}}/categories/{{createCategory.response.body.id}}
-Authorization: Bearer {{loginAdmin.response.body.token}}
+DELETE {{baseUrl}}/categories/{{createCategory.response.body.$.id}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
 
 ### 44. Проверка работоспособности (200)
 GET {{baseUrl}}/health
+
+### ── Фотографии ─────────────────────────────────────────────────────
+
+### 45. Анна загружает фото (201, { id, url }; адрес файла — и в заголовке Location)
+# @name uploadAnna
+POST {{baseUrl}}/uploads
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: multipart/form-data; boundary=BeriBoundary
+
+--BeriBoundary
+Content-Disposition: form-data; name="file"; filename="sanki.jpg"
+Content-Type: image/jpeg
+
+< ./tests/fixtures/photo.jpg
+--BeriBoundary--
+
+### 46. Файл открывается вне /api (200, image/jpeg, Cross-Origin-Resource-Policy: cross-origin)
+GET {{origin}}{{uploadAnna.response.body.$.url}}
+
+### 47. Текст под видом JPEG (400: тип определяется по содержимому, details: поле file)
+POST {{baseUrl}}/uploads
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: multipart/form-data; boundary=BeriBoundary
+
+--BeriBoundary
+Content-Disposition: form-data; name="file"; filename="photo.jpg"
+Content-Type: image/jpeg
+
+Это не картинка, а текст с расширением .jpg
+--BeriBoundary--
+
+### 48. Загрузка без токена (401)
+POST {{baseUrl}}/uploads
+Content-Type: multipart/form-data; boundary=BeriBoundary
+
+--BeriBoundary
+Content-Disposition: form-data; name="file"; filename="sanki.jpg"
+Content-Type: image/jpeg
+
+< ./tests/fixtures/photo.jpg
+--BeriBoundary--
+
+### 49. Борис пытается удалить фото Анны (403)
+DELETE {{baseUrl}}/uploads/{{uploadAnna.response.body.$.id}}
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+
+### 50. Борис пытается прикрепить фото Анны к своему объявлению (400, details: поле mediaIds)
+POST {{baseUrl}}/ads
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "title": "Чужое фото",
+  "categoryId": 7,
+  "price": 10,
+  "city": "Брест",
+  "mediaIds": [{{uploadAnna.response.body.$.id}}]
+}
+
+### 51. Карточка из seed с галереей (200, media: 3 фото, первое — обложка)
+GET {{baseUrl}}/ads/1
+
+### 52. В элементах каталога — адрес обложки coverUrl (200)
+GET {{baseUrl}}/ads?limit=3
+
+### 53. Похожие на велосипед № 1 (200, до 4 объявлений категории «Велосипеды и самокаты»)
+GET {{baseUrl}}/ads/1/similar
+
+### 54. Похожие на заблокированное № 18 — гостю (404: исходное объявление не видно)
+GET {{baseUrl}}/ads/18/similar
+
+### ── Сценарий приёмки: публикация → жалоба → модерация (запросы 55–68 по порядку) ──
+
+### 55. Сценарий, шаг 1. Анна загружает фото санок (201)
+# @name scenarioPhoto
+POST {{baseUrl}}/uploads
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: multipart/form-data; boundary=BeriBoundary
+
+--BeriBoundary
+Content-Disposition: form-data; name="file"; filename="sanki.jpg"
+Content-Type: image/jpeg
+
+< ./tests/fixtures/photo.jpg
+--BeriBoundary--
+
+### 56. Сценарий, шаг 2. Анна публикует объявление с фото (201, moderationStatus: published, media: 1 фото)
+# @name scenarioAd
+POST {{baseUrl}}/ads
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "title": "Санки деревянные со спинкой",
+  "categoryId": 7,
+  "price": 0,
+  "city": "Брест",
+  "description": "Отдам даром, ребёнок вырос. Полозья без ржавчины.",
+  "mediaIds": [{{scenarioPhoto.response.body.$.id}}]
+}
+
+### 57. Сценарий, шаг 3. Гость находит объявление в каталоге (200, total 1, есть coverUrl): q=санки деревянные
+GET {{baseUrl}}/ads?q=%D1%81%D0%B0%D0%BD%D0%BA%D0%B8%20%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D1%8F%D0%BD%D0%BD%D1%8B%D0%B5
+
+### 58. Сценарий, шаг 4. Борис открывает карточку (200)
+GET {{baseUrl}}/ads/{{scenarioAd.response.body.$.id}}
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+
+### 59. Сценарий, шаг 5. Борис пишет продавцу: диалог создан (201, Location)
+# @name scenarioChat
+POST {{baseUrl}}/chats
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": {{scenarioAd.response.body.$.id}}
+}
+
+### 60. Сценарий, шаг 6. Борис отправляет сообщение (201)
+POST {{baseUrl}}/chats/{{scenarioChat.response.body.$.id}}/messages
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "text": "Здравствуйте! Санки ещё свободны?"
+}
+
+### 61. Сценарий, шаг 7. Борис жалуется на объявление (201, status: open)
+# @name scenarioComplaint
+POST {{baseUrl}}/moderation/complaints
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": {{scenarioAd.response.body.$.id}},
+  "reason": "fraud",
+  "comment": "В переписке просит предоплату на карту до встречи"
+}
+
+### 62. Сценарий, шаг 8. Повторная жалоба Бориса (409)
+POST {{baseUrl}}/moderation/complaints
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": {{scenarioAd.response.body.$.id}},
+  "reason": "spam"
+}
+
+### 63. Сценарий, шаг 9. Борис открывает очередь жалоб (403: только администратор)
+GET {{baseUrl}}/moderation/complaints
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+
+### 64. Сценарий, шаг 10. Администратор видит жалобу в очереди открытых (200)
+GET {{baseUrl}}/moderation/complaints
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+
+### 65. Сценарий, шаг 11. Администратор блокирует объявление по жалобе (200, status: resolved, ad.moderationStatus: blocked)
+PATCH {{baseUrl}}/moderation/complaints/{{scenarioComplaint.response.body.$.id}}
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "decision": "block",
+  "comment": "Просьба о предоплате на карту — признаки мошенничества"
+}
+
+### 66. Сценарий, шаг 12. Объявления больше нет в каталоге (200, total 0)
+GET {{baseUrl}}/ads?q=%D1%81%D0%B0%D0%BD%D0%BA%D0%B8%20%D0%B4%D0%B5%D1%80%D0%B5%D0%B2%D1%8F%D0%BD%D0%BD%D1%8B%D0%B5
+
+### 67. Сценарий, шаг 13. Борис открывает объявление по ссылке (404)
+GET {{baseUrl}}/ads/{{scenarioAd.response.body.$.id}}
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+
+### 68. Сценарий, шаг 14. Анна видит объявление в «Моих» с причиной блокировки (200, blockReason)
+GET {{baseUrl}}/ads/my?moderationStatus=blocked
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+
+### ── Диалоги (демо-данные seed) ─────────────────────────────────────
+
+### 69. Диалоги Анны (200: 4 диалога — 3 из seed и по санкам; по велосипеду № 1 unreadCount 1)
+GET {{baseUrl}}/chats
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+
+### 70. Диалог 1: последние 2 сообщения (200, hasMore: true)
+GET {{baseUrl}}/chats/1/messages?limit=2
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+
+### 71. Диалог 1: сообщения раньше сообщения 3 (200, hasMore: false)
+GET {{baseUrl}}/chats/1/messages?limit=2&before=3
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+
+### 72. Анна отмечает диалог 1 прочитанным (204)
+POST {{baseUrl}}/chats/1/read
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+
+### 73. Диалог 1 у Анны: непрочитанных нет (200, unreadCount 0)
+GET {{baseUrl}}/chats/1
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+
+### 74. Борис видит, когда Анна открывала диалог (200, companionLastReadAt)
+GET {{baseUrl}}/chats/1/messages
+Authorization: Bearer {{loginBoris.response.body.$.token}}
+
+### 75. Администратор не читает чужую переписку (404)
+GET {{baseUrl}}/chats/1/messages
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+
+### 76. Диалог по своему объявлению (400)
+POST {{baseUrl}}/chats
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": 1
+}
+
+### 77. Анна начинает новый диалог по проданному № 10 Бориса (409)
+POST {{baseUrl}}/chats
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": 10
+}
+
+### 78. Анна открывает существующий диалог по учебнику № 2 (200 — найден, а не создан)
+POST {{baseUrl}}/chats
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": 2
+}
+
+### 79. Пустое сообщение (400)
+POST {{baseUrl}}/chats/1/messages
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "text": "   "
+}
+
+### ── Модерация (демо-данные seed) ───────────────────────────────────
+
+### 80. Очередь открытых жалоб (200: на № 7 и № 26, старые сверху)
+GET {{baseUrl}}/moderation/complaints?status=open
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+
+### 81. Жалоба на заблокированное № 18 (404: объявление не публично)
+POST {{baseUrl}}/moderation/complaints
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": 18,
+  "reason": "fraud"
+}
+
+### 82. Жалоба на своё объявление (400)
+POST {{baseUrl}}/moderation/complaints
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": 1,
+  "reason": "spam"
+}
+
+### 83. Причина other без комментария (400, details: поле comment)
+POST {{baseUrl}}/moderation/complaints
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "adId": 4,
+  "reason": "other"
+}
+
+### 84. Администратор отклоняет жалобу Анны на платье № 26 (200, status: rejected)
+PATCH {{baseUrl}}/moderation/complaints/4
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "decision": "reject",
+  "comment": "Фото принадлежит продавцу"
+}
+
+### 85. Блокировка по жалобе без причины (400, details: поле comment)
+PATCH {{baseUrl}}/moderation/complaints/3
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "decision": "block"
+}
+
+### 86. Прямая блокировка коляски № 7: открытая жалоба Бориса закрывается (200, moderationStatus: blocked)
+PATCH {{baseUrl}}/moderation/ads/7
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "moderationStatus": "blocked",
+  "reason": "Объявление-дубликат"
+}
+
+### 87. Жалоба на № 7 закрыта автоматически (200, decisionComment: «Закрыта при блокировке объявления»)
+GET {{baseUrl}}/moderation/complaints?status=resolved
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+
+### 88. Все заблокированные объявления (200: № 7, № 18 и санки из сценария)
+GET {{baseUrl}}/moderation/ads?moderationStatus=blocked
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+
+### 89. Разблокировка № 7 (200, moderationStatus: published, blockReason: null)
+PATCH {{baseUrl}}/moderation/ads/7
+Authorization: Bearer {{loginAdmin.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "moderationStatus": "published"
+}
+
+### 90. Обычный пользователь блокирует объявление (403)
+PATCH {{baseUrl}}/moderation/ads/26
+Authorization: Bearer {{loginAnna.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "moderationStatus": "blocked",
+  "reason": "Не нравится"
+}
+
+### 91. Анна удаляет свою неприкреплённую загрузку из запроса 45 (204)
+DELETE {{baseUrl}}/uploads/{{uploadAnna.response.body.$.id}}
+Authorization: Bearer {{loginAnna.response.body.$.token}}

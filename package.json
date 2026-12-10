@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "db:migrate": "npm run db:migrate -w server",
+    "db:generate": "npm run db:generate -w server",
     "db:deploy": "npm run db:deploy -w server",
     "db:seed": "npm run db:seed -w server",
     "db:setup": "npm run db:deploy -w server && npm run db:seed -w server",

@@ -13,6 +13,9 @@ import { healthRouter } from './routes/health.js';
 import { usersRouter } from './routes/users.js';
 import { categoriesRouter } from './routes/categories.js';
 import { adsRouter } from './routes/ads.js';
+import { uploadsRouter } from './routes/uploads.js';
+import { chatsRouter } from './routes/chats.js';
+import { moderationRouter } from './routes/moderation.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 export const app = express();
@@ -66,9 +69,13 @@ app.use('/api', optionalAuth);
 app.use('/api/users', usersRouter);
 app.use('/api/categories', categoriesRouter);
 app.use('/api/ads', adsRouter);
+app.use('/api/uploads', uploadsRouter);
+app.use('/api/chats', chatsRouter);
+app.use('/api/moderation', moderationRouter);
 
-// 6. Фотографии (этап 3) и документация. Картинки показывает клиент с другого адреса (порт 5173),
-// поэтому для /uploads политика CORP ослаблена до cross-origin; для остальных ответов — same-origin
+// 6. Файлы фотографий и документация. Картинки показывает клиент с другого адреса (порт 5173),
+// поэтому для /uploads политика CORP ослаблена до cross-origin; для остальных ответов — same-origin.
+// Загружают фото через API (POST /api/uploads), а отдаёт файлы express.static
 app.use('/uploads', (req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   next();

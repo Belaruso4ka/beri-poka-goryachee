@@ -1,5 +1,9 @@
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../src/db.js';
+import { UPLOADS_DIR } from '../src/config.js';
 import { issueToken } from '../src/services/auth.js';
 import { buildSearchText } from '../src/services/ads.js';
 
@@ -48,4 +52,29 @@ export function createAd(ownerId, categoryId, fields = {}) {
     categoryId,
   };
   return prisma.ad.create({ data: { ...data, searchText: buildSearchText(data) } });
+}
+
+// Минимальные «картинки» для загрузки: сервер проверяет только сигнатуру — первые байты файла
+export const IMAGES = {
+  jpeg: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60)]),
+  png: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(56)]),
+  // WebP: «RIFF», 4 байта длины, «WEBP» и дальше данные
+  webp: Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(52)]),
+};
+
+/**
+ * Фотография прямо в БД вместе с файлом в каталоге загрузок — как после POST /uploads,
+ * но можно сразу задать объявление, позицию и время загрузки (для проверки очистки)
+ */
+export async function createMedia(ownerId, { adId = null, position = 0, createdAt } = {}) {
+  const filename = `test-${nextNumber()}.jpg`;
+  await writeFile(join(UPLOADS_DIR, filename), IMAGES.jpeg);
+  return prisma.media.create({
+    data: { filename, mime: 'image/jpeg', size: IMAGES.jpeg.length, position, ownerId, adId, createdAt },
+  });
+}
+
+// Есть ли файл фотографии на диске; принимает адрес /uploads/<имя> или само имя файла
+export function uploadExists(urlOrFilename) {
+  return existsSync(join(UPLOADS_DIR, basename(urlOrFilename)));
 }

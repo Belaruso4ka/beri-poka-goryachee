@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
@@ -27,5 +28,9 @@ export const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN ?? '1h';
 // Уровень журнала pino: trace, debug, info, warn, error, fatal. При тестах журнал выключен (logger.js)
 export const LOG_LEVEL = process.env.LOG_LEVEL ?? 'info';
 
-// Каталог с фотографиями объявлений: server/uploads (заполняется на этапе 3, в git не попадает)
-export const UPLOADS_DIR = fileURLToPath(new URL('../uploads', import.meta.url));
+// Каталог с фотографиями объявлений: по умолчанию server/uploads (в git не попадает).
+// UPLOADS_DIR задаёт другой каталог: тесты берут временный, Docker и Kubernetes — постоянный том (этап 7).
+// Относительный путь считается от папки, из которой запущен сервер (npm-скрипты запускают его из server)
+export const UPLOADS_DIR = process.env.UPLOADS_DIR
+  ? resolve(process.env.UPLOADS_DIR)
+  : fileURLToPath(new URL('../uploads', import.meta.url));

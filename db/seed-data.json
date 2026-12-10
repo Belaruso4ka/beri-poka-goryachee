@@ -47,5 +47,28 @@
     {"id": 36, "title": "Механическая клавиатура", "categoryId": 1, "price": 120, "status": "active", "city": "Минск", "description": "Переключатели Red, подсветка, полноразмерная. Пара клавиш заменена на запасные из комплекта.", "createdAt": "2026-10-26T06:40:00Z", "ownerId": 2},
     {"id": 37, "title": "Ноутбук Lenovo ThinkPad T480", "categoryId": 1, "price": 650, "status": "active", "city": "Минск", "description": "Core i5-8350U, 16 ГБ, SSD 256 ГБ. Батарея держит около 4 часов.", "createdAt": "2026-10-20T12:00:00Z", "ownerId": 4},
     {"id": 38, "title": "Гантели разборные 2×10 кг", "categoryId": 6, "price": 60, "status": "active", "city": "Минск", "description": "Чугунные блины, грифы с замками-звёздочками.", "createdAt": "2026-10-22T18:30:00Z", "ownerId": 4}
+  ],
+  "conversations": [
+    {"id": 1, "adId": 1, "buyerId": 2, "buyerLastReadAt": "2026-12-06T16:05:00Z", "sellerLastReadAt": "2026-12-06T15:41:00Z", "messages": [
+      {"id": 1, "senderId": 2, "text": "Здравствуйте! Велосипед ещё продаётся?", "createdAt": "2026-12-06T15:10:00Z"},
+      {"id": 2, "senderId": 1, "text": "Здравствуйте! Да, катаюсь на нём до сих пор, всё исправно.", "createdAt": "2026-12-06T15:32:00Z"},
+      {"id": 3, "senderId": 1, "text": "Рама 18 дюймов — на рост 170–185 см.", "createdAt": "2026-12-06T15:33:00Z"},
+      {"id": 4, "senderId": 2, "text": "Можно посмотреть завтра?", "createdAt": "2026-12-06T16:05:00Z"}
+    ]},
+    {"id": 2, "adId": 2, "buyerId": 1, "buyerLastReadAt": "2026-12-04T10:25:00Z", "sellerLastReadAt": "2026-12-04T10:30:00Z", "messages": [
+      {"id": 5, "senderId": 1, "text": "Добрый день! Оба тома без пометок?", "createdAt": "2026-12-04T10:00:00Z"},
+      {"id": 6, "senderId": 2, "text": "Да, чистые. Могу передать завтра у главного корпуса БрГТУ.", "createdAt": "2026-12-04T10:20:00Z"},
+      {"id": 7, "senderId": 1, "text": "Договорились, буду в 12:00.", "createdAt": "2026-12-04T10:25:00Z"}
+    ]},
+    {"id": 3, "adId": 3, "buyerId": 2, "buyerLastReadAt": "2026-12-07T09:00:00Z", "sellerLastReadAt": "2026-12-07T09:45:00Z", "messages": [
+      {"id": 8, "senderId": 2, "text": "Калькулятор ещё доступен? Нужен к сессии.", "createdAt": "2026-12-07T09:00:00Z"},
+      {"id": 9, "senderId": 1, "text": "Забронировала для вас до пятницы.", "createdAt": "2026-12-07T09:45:00Z"}
+    ]}
+  ],
+  "complaints": [
+    {"id": 1, "adId": 18, "authorId": 1, "reason": "fraud", "comment": "Продавец просит перевести предоплату на карту", "status": "resolved", "decisionComment": "Просьба о предоплате на карту — признаки мошенничества", "createdAt": "2026-09-28T19:30:00Z", "resolvedAt": "2026-09-29T09:15:00Z", "resolvedById": 3},
+    {"id": 2, "adId": 5, "authorId": 2, "reason": "other", "comment": "Похоже на подделку", "status": "rejected", "decisionComment": "Нарушений не найдено", "createdAt": "2026-10-02T12:00:00Z", "resolvedAt": "2026-10-03T08:30:00Z", "resolvedById": 3},
+    {"id": 3, "adId": 7, "authorId": 2, "reason": "spam", "comment": null, "status": "open", "createdAt": "2026-12-05T18:20:00Z"},
+    {"id": 4, "adId": 26, "authorId": 1, "reason": "other", "comment": "Фото взято из интернета", "status": "open", "createdAt": "2026-12-06T11:00:00Z"}
   ]
 }

@@ -17,12 +17,13 @@ export const logger = pino({
 /**
  * Записывает в журнал ключевое событие из таблицы 2.14 Проектирования.
  * req.log — дочерний логгер pino-http: в записи будет id запроса, по нему событие связывается с запросом.
+ * Событие вне запроса (очистка фотографий по таймеру) передаёт req = null и пишется общим логгером.
  * Пароли, токены и тексты сообщений сюда не передаются.
- * @param {import('express').Request} req
+ * @param {import('express').Request | null} req
  * @param {string} event например 'ad.create'
  * @param {object} [data] id объектов и другие безопасные поля
  * @param {'info' | 'warn'} [level]
  */
 export function logEvent(req, event, data = {}, level = 'info') {
-  (req.log ?? logger)[level]({ event, ...data }, event);
+  (req?.log ?? logger)[level]({ event, ...data }, event);
 }

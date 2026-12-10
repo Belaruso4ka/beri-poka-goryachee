@@ -37,7 +37,11 @@ export const adsRouter = Router();
  *   post:
  *     tags: [Ads]
  *     summary: Опубликовать объявление
- *     description: Объявление публикуется сразу (постмодерация). id, даты, владельца и статус модерации назначает сервер.
+ *     description: >
+ *       Объявление публикуется сразу (постмодерация). id, даты, владельца и статус модерации назначает сервер.
+ *       Фотографии загружаются заранее (POST /api/uploads), их id передаются в mediaIds в порядке показа:
+ *       своё фото, ещё не прикреплённое к другому объявлению, иначе 400. Объявление и прикрепление фото —
+ *       одна транзакция.
  *     requestBody:
  *       required: true
  *       content:
@@ -121,8 +125,9 @@ adsRouter.get('/cities', adsController.listCities);
  *     tags: [Ads]
  *     summary: Заменить объявление целиком (владелец)
  *     description: >
- *       Неуказанные status и description получают значения по умолчанию. Сначала проверяется видимость
- *       (не видно — 404), затем владение (видно, но чужое — 403, даже для администратора).
+ *       Неуказанные status и description получают значения по умолчанию, неуказанный mediaIds — пустой список:
+ *       все фотографии открепляются и удаляются. Сначала проверяется видимость (не видно — 404),
+ *       затем владение (видно, но чужое — 403, даже для администратора).
  *     requestBody:
  *       required: true
  *       content:
@@ -141,6 +146,7 @@ adsRouter.get('/cities', adsController.listCities);
  *   patch:
  *     tags: [Ads]
  *     summary: Изменить часть полей, в том числе состояние (владелец)
+ *     description: Переданный mediaIds заменяет набор фотографий; без mediaIds фотографии не меняются.
  *     requestBody:
  *       required: true
  *       content:
@@ -159,6 +165,7 @@ adsRouter.get('/cities', adsController.listCities);
  *   delete:
  *     tags: [Ads]
  *     summary: Удалить объявление (владелец или администратор)
+ *     description: Удаляются фотографии (записи и файлы) и жалобы; диалоги по объявлению сохраняются с ad = null.
  *     responses:
  *       204: { description: 'Объявление удалено, тела ответа нет' }
  *       401: { $ref: '#/components/responses/Unauthorized' }
@@ -169,3 +176,29 @@ adsRouter.get('/:id', adsController.getOne);
 adsRouter.put('/:id', requireAuth, adsController.replace);
 adsRouter.patch('/:id', requireAuth, adsController.update);
 adsRouter.delete('/:id', requireAuth, adsController.remove);
+
+/**
+ * @openapi
+ * /api/ads/{id}/similar:
+ *   get:
+ *     tags: [Ads]
+ *     summary: Похожие объявления (рекомендации)
+ *     description: >
+ *       До 4 публичных объявлений той же категории в состояниях active и reserved. Порядок — по баллу
+ *       сходства S = 3·J + C + P (J — доля общих слов заголовков, C — тот же город, P — близость цен),
+ *       при равенстве — более новые. Исходное объявление должно быть видно запрашивающему, иначе 404.
+ *     security: [{}, { bearerAuth: [] }]
+ *     parameters:
+ *       - $ref: '#/components/parameters/Id'
+ *     responses:
+ *       200:
+ *         description: Похожие объявления, массив
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               maxItems: 4
+ *               items: { $ref: '#/components/schemas/AdListItem' }
+ *       404: { $ref: '#/components/responses/NotFound' }
+ */
+adsRouter.get('/:id/similar', adsController.listSimilar);

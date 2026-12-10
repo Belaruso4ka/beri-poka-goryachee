@@ -53,9 +53,17 @@ export class NotFoundError extends HttpError {
   }
 }
 
-// 409: конфликт с текущим состоянием — email занят, название категории занято, в категории есть объявления
+// 409: конфликт с текущим состоянием — email занят, название категории занято, в категории есть объявления,
+// повторная жалоба, жалоба уже рассмотрена, диалог по проданному объявлению
 export class ConflictError extends HttpError {
   constructor(message) {
     super(409, message);
+  }
+}
+
+// 413: загружаемый файл больше допустимого размера (тело JSON больше 100 КБ — 413 от самого Express)
+export class PayloadTooLargeError extends HttpError {
+  constructor(message) {
+    super(413, message);
   }
 }

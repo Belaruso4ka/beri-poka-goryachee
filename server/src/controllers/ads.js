@@ -26,6 +26,11 @@ export async function getOne(req, res) {
   res.json(await adsService.getAd(readAdId(req), req.user));
 }
 
+// Похожие объявления: короткий список (до 4) — массив, без пагинации
+export async function listSimilar(req, res) {
+  res.json(await adsService.listSimilarAds(readAdId(req), req.user));
+}
+
 export async function create(req, res) {
   const data = parseBody(adCreateSchema, req.body);
   const ad = await adsService.createAd(req.user.id, data);
