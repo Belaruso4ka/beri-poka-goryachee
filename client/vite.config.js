@@ -11,5 +11,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/setupTests.js',
+    // Тестам не нужен client/.env (в CI его нет): адрес API задан здесь, сервер в тестах не вызывается
+    env: { VITE_API_URL: 'http://localhost:3000/api' },
   },
 });

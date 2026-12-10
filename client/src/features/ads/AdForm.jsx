@@ -1,17 +1,25 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import Field from '../../components/Field.jsx';
+import PhotoPicker from './photos/PhotoPicker.jsx';
+import { toMediaIds, validatePhotos } from './photos/photoList.js';
 import { STATUS_LABELS } from './adFormat.js';
 import { formToAd, validateAd } from './adFormData.js';
 
-// Общая форма создания и редактирования. Что делать с данными, решает страница через onSubmit
-export default function AdForm({ initialValues, categories, submitText, cancelTo, isSending, serverError, onSubmit }) {
+// Общая форма создания и редактирования. Что делать с данными, решает страница через onSubmit:
+// она получает тело запроса — поля объявления и mediaIds в порядке показа
+export default function AdForm({
+  initialValues, initialPhotos = [], categories, submitText, cancelTo, isSending, serverError, onSubmit,
+}) {
   const [values, setValues] = useState(initialValues);
+  const [photos, setPhotos] = useState(initialPhotos);
   const [submitted, setSubmitted] = useState(false);
 
   // Ошибки пересчитываются при каждом вводе, а показываются после первой попытки отправить форму
   const errors = validateAd(values);
+  const photosError = validatePhotos(photos);
   const shownErrors = submitted ? errors : {};
+  const isUploading = photos.some((photo) => photo.state === 'uploading');
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -21,7 +29,9 @@ export default function AdForm({ initialValues, categories, submitText, cancelTo
   function handleSubmit(event) {
     event.preventDefault();
     setSubmitted(true);
-    if (Object.keys(errors).length === 0) onSubmit(formToAd(values));
+    if (Object.keys(errors).length === 0 && !photosError) {
+      onSubmit({ ...formToAd(values), mediaIds: toMediaIds(photos) });
+    }
   }
 
   return (
@@ -45,7 +55,7 @@ export default function AdForm({ initialValues, categories, submitText, cancelTo
         <input className="field__control" type="number" id="ad-price" name="price" min="0" step="1" inputMode="numeric"
           value={values.price} onChange={handleChange} aria-invalid={Boolean(shownErrors.price)} />
       </Field>
-      <Field id="ad-status" label="Статус">
+      <Field id="ad-status" label="Состояние">
         <select className="field__control" id="ad-status" name="status" value={values.status} onChange={handleChange}>
           {Object.entries(STATUS_LABELS).map(([value, label]) => (
             <option key={value} value={value}>{label}</option>
@@ -61,9 +71,15 @@ export default function AdForm({ initialValues, categories, submitText, cancelTo
           value={values.description} onChange={handleChange} aria-invalid={Boolean(shownErrors.description)} />
       </Field>
 
+      {/* Ошибку списка фото («дождитесь загрузки») показываем только после попытки сохранить */}
+      <PhotoPicker photos={photos} setPhotos={setPhotos} error={submitted ? photosError : ''} />
+
       <div className="actions ad-form__wide">
-        <button className="button" type="submit" disabled={isSending}>{isSending ? 'Сохраняем…' : submitText}</button>
+        <button className="button" type="submit" disabled={isSending}>
+          {isSending ? 'Сохраняем…' : submitText}
+        </button>
         <Link className="button button--ghost" to={cancelTo}>Отмена</Link>
+        {isUploading && <p className="actions__note">Фото ещё загружаются…</p>}
       </div>
     </form>
   );

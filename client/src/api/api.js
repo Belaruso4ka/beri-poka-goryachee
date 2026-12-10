@@ -1,13 +1,7 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { loggedOut } from '../features/auth/authSlice.js';
 import { notify } from '../features/notifications/notificationsSlice.js';
-
-export const PAGE_SIZE = 12;
-
-const API_URL = import.meta.env.VITE_API_URL;
-if (!API_URL) {
-  throw new Error('VITE_API_URL не задан: скопируйте client/.env.example в client/.env и перезапустите npm run dev');
-}
+import { API_URL } from './config.js';
 
 const baseQuery = fetchBaseQuery({
   baseUrl: API_URL,
@@ -36,11 +30,17 @@ async function baseQueryWithSignOut(args, queryApi, extraOptions) {
   return result;
 }
 
+// Теги кэша (подраздел 2.6): после изменения RTK Query сам перезапрашивает запросы с теми же тегами.
+// { type: 'Ad', id: 'LIST' } — все списки объявлений (каталог, «Мои», похожие, города), { type: 'Ad', id: 5 } — карточка.
+// id объявления всегда приводится к числу: из адреса страницы он приходит строкой '5', из списка — числом 5.
+// Теги Chat, Message и Complaint появятся вместе с чатами и админ-разделом (этап 5)
+const adTag = (id) => ({ type: 'Ad', id: Number(id) });
+const AD_LISTS = { type: 'Ad', id: 'LIST' };
+
 export const api = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithSignOut,
-  // Тег 'Ad' с id 'LIST' — все списки объявлений, с числом — одно объявление
-  tagTypes: ['Ad'],
+  tagTypes: ['Ad', 'Category', 'User'],
   endpoints: (build) => ({
     login: build.mutation({
       query: (credentials) => ({ url: 'auth/login', method: 'POST', body: credentials }),
@@ -52,35 +52,80 @@ export const api = createApi({
 
     getCategories: build.query({
       query: () => 'categories',
+      providesTags: [{ type: 'Category', id: 'LIST' }],
     }),
 
-    // «Мои объявления» (GET /ads/my). Публичный каталог GET /ads подключится к клиенту на этапе 4
+    // Публичный каталог. params — уже готовые параметры адреса (catalogParams.js: toApiParams)
+    getCatalog: build.query({
+      query: (params) => ({ url: 'ads', params }),
+      providesTags: [AD_LISTS],
+    }),
+    // Города для фильтра: меняются вместе с объявлениями, поэтому тот же тег списков
+    getCities: build.query({
+      query: () => 'ads/cities',
+      providesTags: [AD_LISTS],
+    }),
+    // «Мои объявления» (GET /ads/my): свои в любом состоянии, в том числе проданные и заблокированные
     getMyAds: build.query({
-      // Параметры со значением undefined fetchBaseQuery в адрес не добавляет
-      query: ({ q, categoryId, status, page }) => ({
-        url: 'ads/my',
-        params: { q, categoryId, status, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE },
-      }),
-      providesTags: [{ type: 'Ad', id: 'LIST' }],
+      query: (params) => ({ url: 'ads/my', params }),
+      providesTags: [AD_LISTS],
     }),
     getAd: build.query({
       query: (id) => `ads/${id}`,
-      providesTags: (result, error, id) => [{ type: 'Ad', id }],
+      providesTags: (result, error, id) => [adTag(id)],
+    }),
+    // Похожие (до 4): после изменения любого объявления список может стать другим
+    getSimilarAds: build.query({
+      query: (id) => `ads/${id}/similar`,
+      providesTags: [AD_LISTS],
     }),
 
     createAd: build.mutation({
       query: (ad) => ({ url: 'ads', method: 'POST', body: ad }),
-      invalidatesTags: [{ type: 'Ad', id: 'LIST' }],
+      invalidatesTags: [AD_LISTS],
     }),
-    // Форма отправляет объявление целиком, поэтому PUT (полная замена), а не PATCH
+    // Форма отправляет объявление целиком, вместе с mediaIds, поэтому PUT (полная замена)
     updateAd: build.mutation({
       query: ({ id, ...ad }) => ({ url: `ads/${id}`, method: 'PUT', body: ad }),
-      invalidatesTags: (result, error, { id }) => [{ type: 'Ad', id }, { type: 'Ad', id: 'LIST' }],
+      invalidatesTags: (result, error, { id }) => [adTag(id), AD_LISTS],
+    }),
+    // Часть полей — быстрая смена состояния («Продано») на карточке и в «Моих объявлениях»
+    patchAd: build.mutation({
+      query: ({ id, ...changes }) => ({ url: `ads/${id}`, method: 'PATCH', body: changes }),
+      invalidatesTags: (result, error, { id }) => [adTag(id), AD_LISTS],
     }),
     // Только списки: страницу удалённого объявления перезапрашивать незачем — сервер ответит 404
     deleteAd: build.mutation({
       query: (id) => ({ url: `ads/${id}`, method: 'DELETE' }),
-      invalidatesTags: [{ type: 'Ad', id: 'LIST' }],
+      invalidatesTags: [AD_LISTS],
+    }),
+
+    // Загрузка одной фотографии (multipart/form-data, поле file). body — Blob после сжатия в браузере.
+    // fetchBaseQuery передаёт FormData как есть, а заголовок Content-Type с границей частей ставит сам браузер.
+    // Вызывается через initiate(blob, { track: false }) (PhotoPicker): Blob не сериализуется,
+    // поэтому запрос не записывается в store. Тегов нет: фото попадает в объявление только при его сохранении
+    uploadPhoto: build.mutation({
+      query: (blob) => {
+        const body = new FormData();
+        body.append('file', blob, 'photo.jpg');
+        return { url: 'uploads', method: 'POST', body };
+      },
+    }),
+    deletePhoto: build.mutation({
+      query: (id) => ({ url: `uploads/${id}`, method: 'DELETE' }),
+    }),
+
+    getProfile: build.query({
+      query: () => 'users/me',
+      providesTags: [{ type: 'User', id: 'ME' }],
+    }),
+    // Имя продавца показывается в объявлениях, поэтому после его смены сбрасываются все теги Ad
+    updateProfile: build.mutation({
+      query: (changes) => ({ url: 'users/me', method: 'PATCH', body: changes }),
+      invalidatesTags: [{ type: 'User', id: 'ME' }, 'Ad'],
+    }),
+    changePassword: build.mutation({
+      query: (passwords) => ({ url: 'users/me/password', method: 'PUT', body: passwords }),
     }),
   }),
 });
@@ -98,9 +143,17 @@ export const {
   useLoginMutation,
   useRegisterMutation,
   useGetCategoriesQuery,
+  useGetCatalogQuery,
+  useGetCitiesQuery,
   useGetMyAdsQuery,
   useGetAdQuery,
+  useGetSimilarAdsQuery,
   useCreateAdMutation,
   useUpdateAdMutation,
+  usePatchAdMutation,
   useDeleteAdMutation,
+  useDeletePhotoMutation,
+  useGetProfileQuery,
+  useUpdateProfileMutation,
+  useChangePasswordMutation,
 } = api;

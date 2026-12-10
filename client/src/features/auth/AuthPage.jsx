@@ -6,6 +6,7 @@ import { getErrorMessage } from '../../api/getErrorMessage.js';
 import { loggedIn, selectToken } from './authSlice.js';
 import { notify } from '../notifications/notificationsSlice.js';
 import Field from '../../components/Field.jsx';
+import { checkEmail, checkNewPassword, validateProfile } from './userValidation.js';
 
 const TEXTS = {
   login: {
@@ -26,22 +27,19 @@ const TEXTS = {
   },
 };
 
-// Те же правила, что у сервера: email; при регистрации — пароль от 8 символов, имя 2–50, город (если указан) 2–50
+// Те же правила, что у сервера (userValidation.js): email; при регистрации — пароль 8 символов – 72 байта,
+// имя 2–50, город (если указан) 2–50. При входе пароль только не пустой: неверный просто не совпадёт с хешем
 function validate({ email, password, name, city }, mode) {
   const errors = {};
-  if (!/^\S+@\S+\.\S+$/.test(email.trim())) errors.email = 'Укажите email, например anna@example.com.';
+  const emailError = checkEmail(email);
+  if (emailError) errors.email = emailError;
   if (mode === 'login') {
     if (password === '') errors.password = 'Введите пароль.';
     return errors;
   }
-  if (password.length < 8) errors.password = 'Пароль — не короче 8 символов.';
-  const trimmedName = name.trim();
-  if (trimmedName.length < 2 || trimmedName.length > 50) errors.name = 'Имя — от 2 до 50 символов.';
-  const trimmedCity = city.trim();
-  if (trimmedCity !== '' && (trimmedCity.length < 2 || trimmedCity.length > 50)) {
-    errors.city = 'Город — от 2 до 50 символов или оставьте поле пустым.';
-  }
-  return errors;
+  const passwordError = checkNewPassword(password);
+  if (passwordError) errors.password = passwordError;
+  return { ...errors, ...validateProfile({ name, city }) };
 }
 
 // Тело запроса: при входе — только email и пароль, при регистрации — ещё имя и необязательный город
