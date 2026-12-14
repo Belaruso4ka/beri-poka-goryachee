@@ -1,0 +1,21 @@
+# Настройки сервера без секретов. Секрет JWT — в Secret beri-secrets (создаётся командой, см. secret.example.yaml)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: beri-config
+  labels:
+    app.kubernetes.io/part-of: beri
+data:
+  NODE_ENV: production
+  PORT: "3000"
+  # База SQLite и фото — на постоянных томах (pvc.yaml), смонтированных в /data/db и /data/uploads
+  DATABASE_URL: file:/data/db/beri.db
+  UPLOADS_DIR: /data/uploads
+  JWT_EXPIRES_IN: 1h
+  # Адрес, по которому приложение открывается через Ingress (kind-config.yaml, hostPort 8081)
+  CORS_ORIGIN: http://localhost:8081
+  # Перед сервером один прокси — контроллер Ingress: адрес браузера берётся из X-Forwarded-For
+  TRUST_PROXY: "1"
+  # Демо-данные — только когда базы на томе ещё нет (первый запуск); выполняет initContainer prepare
+  SEED_DEMO: "true"
+  LOG_LEVEL: info

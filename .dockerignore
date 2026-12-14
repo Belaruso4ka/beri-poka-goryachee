@@ -1,0 +1,34 @@
+# Что не попадает в контекст сборки Docker (контекст — папка src, Dockerfile лежат в deploy/).
+# Меньше контекст — быстрее сборка; главное — в образ не попадут секреты, базы и чужие node_modules
+
+# Зависимости ставятся внутри образа под Linux (better-sqlite3 — нативный модуль: сборка Windows там не работает)
+**/node_modules
+
+# Секреты: только образцы .env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Базы SQLite и загруженные фото
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+server/uploads
+
+# Сборки и отчёты тестов
+client/dist
+e2e/.client-dist
+**/coverage
+**/playwright-report
+**/test-results
+
+# Git, журналы, служебные файлы ОС
+.git
+**/*.log
+**/.DS_Store
+**/Thumbs.db
+
+# Манифесты Kubernetes и описание развёртывания образам не нужны
+deploy/k8s
+deploy/README.md

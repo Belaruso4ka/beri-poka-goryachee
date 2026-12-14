@@ -1,0 +1,26 @@
+# Постоянные тома: база SQLite и фото объявлений переживают перезапуск и пересоздание пода.
+# Класс хранилища не указан — берётся класс по умолчанию (в kind это standard, local-path: каталог на узле).
+# ReadWriteOnce — том подключается к одному узлу. Этого хватает: сервер работает в одной реплике (SQLite)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: beri-db
+  labels:
+    app.kubernetes.io/part-of: beri
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: beri-uploads
+  labels:
+    app.kubernetes.io/part-of: beri
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi

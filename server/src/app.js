@@ -4,9 +4,10 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
-import { CORS_ORIGINS, UPLOADS_DIR } from './config.js';
+import { CORS_ORIGINS, TRUST_PROXY, UPLOADS_DIR } from './config.js';
 import { logger } from './logger.js';
 import { openapiSpec } from './docs/swagger.js';
+import { metricsHandler, metricsMiddleware } from './metrics.js';
 import { optionalAuth } from './middleware/auth.js';
 import { authRouter } from './routes/auth.js';
 import { healthRouter } from './routes/health.js';
@@ -20,7 +21,15 @@ import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 export const app = express();
 
+// За прокси (nginx клиента в Docker Compose, Ingress в Kubernetes) адрес браузера приходит в X-Forwarded-For.
+// TRUST_PROXY — сколько прокси стоит перед сервером: тогда req.ip — адрес браузера, и ограничение частоты входа
+// считается для каждого пользователя, а не одно на всех (иначе у всех был бы адрес прокси). Локально — 0
+if (TRUST_PROXY > 0) app.set('trust proxy', TRUST_PROXY);
+
 // Порядок обработки запроса — подраздел 2.5 Проектирования
+
+// 0. Метрики: время каждого запроса для /metrics (засекается до остальных обработчиков)
+app.use(metricsMiddleware);
 
 // 1. Защитные заголовки helmet: X-Content-Type-Options, Content-Security-Policy, Cross-Origin-Resource-Policy и др.
 // upgrade-insecure-requests выключен: сервер работает по HTTP (локально, в Docker, через Ingress kind),
@@ -53,8 +62,9 @@ app.use(pinoHttp({
   customErrorMessage: (req, res) => `${req.method} ${req.originalUrl} ${res.statusCode}`,
   // id пользователя, если он вошёл: requireAuth/optionalAuth заполняют req.user к концу запроса
   customProps: (req) => (req.user ? { userId: req.user.id } : {}),
-  // Проверки /api/health (Docker, Kubernetes) идут каждые несколько секунд — их в журнал не пишем
-  autoLogging: { ignore: (req) => req.originalUrl === '/api/health' },
+  // Проверки /api/health (Docker, Kubernetes) и опрос /metrics (Prometheus) идут каждые несколько секунд —
+  // их в журнал не пишем
+  autoLogging: { ignore: (req) => req.originalUrl === '/api/health' || req.originalUrl === '/metrics' },
 }));
 
 // 4. Разбор JSON с ограничением размера тела
@@ -83,6 +93,8 @@ app.use('/uploads', (req, res, next) => {
 app.get('/', (req, res) => res.redirect('/docs'));
 app.use('/docs', swaggerUi.serve, swaggerUi.setup(openapiSpec));
 app.get('/openapi.json', (req, res) => res.json(openapiSpec));
+// Метрики Prometheus. Через Ingress и nginx клиента наружу не публикуются: их читают внутри кластера
+app.get('/metrics', metricsHandler);
 
 // 7–8. Порядок важен: эти два подключаются последними, после всех маршрутов
 app.use(notFoundHandler);

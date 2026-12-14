@@ -2,7 +2,6 @@ import swaggerJSDoc from 'swagger-jsdoc';
 import { AD_STATUSES, MAX_AD_PHOTOS, MAX_PRICE, MODERATION_STATUSES } from '../schemas/ads.js';
 import { COMPLAINT_REASONS, COMPLAINT_STATUSES, DECISIONS } from '../schemas/moderation.js';
 import { ROLES } from '../schemas/users.js';
-import { PORT } from '../config.js';
 
 // Описание API в формате OpenAPI 3: схемы данных — здесь, пути — в JSDoc-комментариях @openapi над маршрутами.
 // Перечисления берутся из тех же констант, что и проверка zod: документация не расходится с кодом
@@ -75,7 +74,9 @@ export const openapiSpec = swaggerJSDoc({
         + 'Присланный токен проверяется на любом маршруте: недействительный — 401, токен заблокированного пользователя — '
         + '403 с code ACCOUNT_BLOCKED.',
     },
-    servers: [{ url: `http://localhost:${PORT}` }],
+    // Адрес относительный: «Try it out» обращается к тому же сайту, с которого открыт /docs —
+    // и локально (порт 3000), и через nginx в Docker Compose, и через Ingress в Kubernetes
+    servers: [{ url: '/' }],
     tags: [
       { name: 'Auth', description: 'Регистрация и вход' },
       { name: 'Users', description: 'Профиль; управление пользователями (администратор)' },

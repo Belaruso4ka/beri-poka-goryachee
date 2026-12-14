@@ -1,0 +1,54 @@
+# Единая точка входа: http://localhost:8081 (kind-config.yaml) → контроллер ingress-nginx → сервисы.
+# API, фото и документация — серверу, всё остальное — клиенту (SPA сама разбирает адрес).
+# Из двух подходящих правил побеждает более длинный префикс, поэтому /api не уходит в «/».
+# /metrics наружу не публикуется.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: beri
+  labels:
+    app.kubernetes.io/part-of: beri
+  annotations:
+    # Фото до 2 МБ: у ingress-nginx по умолчанию тело запроса ограничено 1 МБ — больше получило бы 413 от Ingress
+    nginx.ingress.kubernetes.io/proxy-body-size: 3m
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: beri-server
+                port:
+                  name: http
+          - path: /uploads
+            pathType: Prefix
+            backend:
+              service:
+                name: beri-server
+                port:
+                  name: http
+          - path: /docs
+            pathType: Prefix
+            backend:
+              service:
+                name: beri-server
+                port:
+                  name: http
+          # Спецификация OpenAPI (ссылка со страницы Swagger UI)
+          - path: /openapi.json
+            pathType: Exact
+            backend:
+              service:
+                name: beri-server
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: beri-client
+                port:
+                  name: http

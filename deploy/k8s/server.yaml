@@ -1,0 +1,137 @@
+# Сервер (REST API): Deployment и Service.
+#
+# ОГРАНИЧЕНИЕ SQLite. База — один файл на томе beri-db, поэтому:
+#  - replicas: 1 — второй экземпляр сервера писал бы в тот же файл: SQLite не рассчитан на запись
+#    из нескольких процессов через сетевое хранилище, а таймер очистки фото работал бы в каждом экземпляре;
+#  - strategy: Recreate — при обновлении старый под останавливается, и только потом стартует новый.
+#    RollingUpdate (по умолчанию) на время обновления держал бы два пода с одной базой; к тому же том
+#    ReadWriteOnce на другом узле новый под не получил бы. Цена — короткий простой при обновлении.
+# Для нескольких реплик нужен сервер СУБД (PostgreSQL) — Проектирование, подраздел 1.4.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beri-server
+  labels:
+    app.kubernetes.io/name: beri-server
+    app.kubernetes.io/part-of: beri
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: beri-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: beri-server
+        app.kubernetes.io/part-of: beri
+      annotations:
+        # Где Prometheus найдёт метрики, если его установить в кластер (сам Prometheus курсовой не нужен)
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/path: /metrics
+    spec:
+      # Процессы — от пользователя node (uid 1000), не от root. fsGroup: файлы на томах доступны группе 1000
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      # Подготовка базы до старта сервера: миграции (prisma migrate deploy) и демо-данные при первом запуске.
+      # initContainer, а не Job: он выполняется в том же поде перед сервером — порядок гарантирован, тот же том
+      # и тот же образ, и при каждом новом поде (обновление образа с новой миграцией) миграции применятся сами.
+      # Job пришлось бы удалять и создавать заново для каждого запуска, и сервер мог бы стартовать раньше него
+      initContainers:
+        - name: prepare
+          image: beri-server:local
+          # Образ загружен в kind командой kind load docker-image; из интернета его не скачать
+          imagePullPolicy: Never
+          args: ["prepare"]
+          envFrom:
+            - configMapRef:
+                name: beri-config
+            # seed импортирует config.js сервера, а тот без JWT_SECRET не запускается
+            - secretRef:
+                name: beri-secrets
+          volumeMounts:
+            - name: db
+              mountPath: /data/db
+            - name: uploads
+              mountPath: /data/uploads
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: server
+          image: beri-server:local
+          imagePullPolicy: Never
+          # База уже подготовлена initContainer — сразу сервер, без повторных миграций
+          args: ["node", "src/server.js"]
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: beri-config
+            - secretRef:
+                name: beri-secrets
+          volumeMounts:
+            - name: db
+              mountPath: /data/db
+            - name: uploads
+              mountPath: /data/uploads
+          # readiness: под получает запросы от Service, только когда /api/health отвечает 200 (сервер и база работают)
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # liveness: если /api/health не отвечает минуту подряд, Kubernetes перезапускает контейнер
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: db
+          persistentVolumeClaim:
+            claimName: beri-db
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: beri-uploads
+---
+# Постоянное имя и адрес внутри кластера для пода сервера: beri-server.beri.svc.cluster.local:3000.
+# К нему обращаются Ingress (/api, /uploads, /docs) и nginx клиента
+apiVersion: v1
+kind: Service
+metadata:
+  name: beri-server
+  labels:
+    app.kubernetes.io/name: beri-server
+    app.kubernetes.io/part-of: beri
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: beri-server
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

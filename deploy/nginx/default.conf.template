@@ -1,0 +1,57 @@
+# nginx образа клиента. Шаблон: при старте контейнера ${API_UPSTREAM} и ${NGINX_LOCAL_RESOLVERS}
+# заменяются значениями переменных окружения (переменные nginx вида $uri не трогаются).
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    # Фото до 2 МБ (лимит сервера) плюс заголовки multipart. По умолчанию у nginx 1 МБ — фото побольше
+    # получили бы 413 от nginx, а не понятную ошибку сервера
+    client_max_body_size 3m;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    # DNS, через который nginx находит сервер. Адрес перепроверяется раз в 10 с: если контейнер сервера
+    # пересоздан и получил другой IP, nginx не продолжит слать запросы на старый
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+
+    # Проверка работоспособности для Docker и Kubernetes
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # API, фото, Swagger UI и спецификация — на сервер. Так в Docker Compose всё приложение открывается
+    # по одному адресу. В Kubernetes эти адреса Ingress сразу отправляет серверу, и сюда они не доходят.
+    # /metrics наружу не публикуется.
+    # Адрес сервера — в переменной: nginx ищет его через resolver при запросе, а не один раз при старте,
+    # поэтому клиент запускается, даже если имя сервера пока не находится
+    location ~ ^/(api|uploads|docs|openapi\.json)(/|$) {
+        set $api_upstream ${API_UPSTREAM};
+        proxy_pass $api_upstream;
+        proxy_set_header Host $host;
+        # Адрес браузера для сервера: по нему считается ограничение частоты входа (TRUST_PROXY=1)
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Файлы сборки Vite с хешем в имени (index-C7oeXAoG.js) не меняются: их можно кэшировать надолго
+    location /assets/ {
+        expires 1y;
+        add_header X-Content-Type-Options nosniff always;
+        try_files $uri =404;
+    }
+
+    # SPA: любой адрес клиента (/ads/5, /admin/users) отдаёт index.html, дальше маршрут выбирает React Router.
+    # index.html не кэшируется: после новой сборки браузер сразу получит новые имена файлов
+    location / {
+        expires -1;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options DENY always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+        try_files $uri /index.html;
+    }
+}

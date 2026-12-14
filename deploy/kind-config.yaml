@@ -1,0 +1,16 @@
+# Кластер kind для курсовой: kind create cluster --config deploy/kind-config.yaml
+# Имя beri → контекст kubectl kind-beri. Один узел (control-plane) — для учебного проекта достаточно.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: beri
+nodes:
+  - role: control-plane
+    # Узел kind — это контейнер Docker. ingress-nginx слушает порт 80 внутри него (hostPort узла),
+    # а extraPortMappings пробрасывает этот порт на компьютер: http://localhost:8081 → Ingress.
+    # 8081, а не 80: порт 80 в Windows часто занят, и он может быть занят кластерами РСиОТ;
+    # 8080 — у Docker Compose курсовой. listenAddress 127.0.0.1 — доступно только с этого компьютера
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 8081
+        listenAddress: "127.0.0.1"
+        protocol: TCP

@@ -1,0 +1,13 @@
+# Набор манифестов курсовой: kubectl apply -k deploy/k8s (из папки src).
+# namespace ниже ставит пространство имён beri всем объектам, поэтому в самих манифестах его нет.
+# secret.example.yaml сюда не входит: Secret создаётся отдельной командой и в git не хранится
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: beri
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - pvc.yaml
+  - server.yaml
+  - client.yaml
+  - ingress.yaml

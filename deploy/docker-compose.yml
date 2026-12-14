@@ -1,0 +1,69 @@
+# Всё приложение одной командой (из папки src):
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# Открыть: http://localhost:8080 (порт — BERI_PORT в deploy/.env). Пошагово — deploy/README.md.
+#
+# Схема: браузер → client (nginx, порт 8080) → /api, /uploads, /docs → server (порт 3000, наружу не открыт).
+# Файл deploy/.env (копия .env.example) Compose читает сам: оттуда JWT_SECRET и BERI_PORT.
+name: beri
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/server.Dockerfile
+    # Тот же образ потом загружается в kind (kind load docker-image beri-server:local)
+    image: beri-server:local
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # Без секрета Compose не запустится, а не поднимет сервер с пустым секретом
+      JWT_SECRET: ${JWT_SECRET:?Задайте JWT_SECRET в deploy/.env (скопируйте deploy/.env.example)}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
+      # База и фото — на томах (ниже), переживают пересоздание контейнера
+      DATABASE_URL: file:/data/db/beri.db
+      UPLOADS_DIR: /data/uploads
+      # Клиент и API на одном адресе, CORS браузеру не нужен; адрес указан для порядка
+      CORS_ORIGIN: http://localhost:${BERI_PORT:-8080}
+      # Перед сервером один прокси — nginx клиента: адрес браузера берётся из X-Forwarded-For
+      TRUST_PROXY: "1"
+      # Демо-данные — только при первом запуске, когда базы на томе ещё нет (deploy/server-entrypoint.sh)
+      SEED_DEMO: ${SEED_DEMO:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - beri-db:/data/db
+      - beri-uploads:/data/uploads
+    healthcheck:
+      # В slim-образе нет curl: проверку делает сам Node.js (fetch встроен с Node 18)
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      # Первый запуск: миграции и демо-данные — проверки в это время не считаются неудачными
+      start_period: 60s
+    restart: unless-stopped
+
+  client:
+    build:
+      context: ..
+      dockerfile: deploy/client.Dockerfile
+    image: beri-client:local
+    environment:
+      # Куда nginx проксирует /api, /uploads и /docs: имя сервиса server в сети Compose
+      API_UPSTREAM: http://server:3000
+    ports:
+      - "${BERI_PORT:-8080}:8080"
+    depends_on:
+      # Клиент стартует, когда сервер прошёл healthcheck (миграции применены, база отвечает)
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+# Именованные тома: данные остаются после docker compose down; удаляются только командой down -v
+volumes:
+  beri-db:
+  beri-uploads:

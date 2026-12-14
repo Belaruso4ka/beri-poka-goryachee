@@ -1,0 +1,8 @@
+# Отдельное пространство имён: все объекты курсовой — в beri, их видно одной командой
+# kubectl get all -n beri и удаляются они вместе с ним
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: beri
+  labels:
+    app.kubernetes.io/part-of: beri

@@ -23,6 +23,9 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
   throw new Error('JWT_SECRET не задан или короче 32 символов: скопируйте .env.example в .env и задайте свой секрет');
 }
 
+// Сколько прокси стоит перед сервером (app.js, trust proxy): 0 — локально, 1 — в Docker Compose и Kubernetes
+export const TRUST_PROXY = Number(process.env.TRUST_PROXY) || 0;
+
 export const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN ?? '1h';
 
 // Уровень журнала pino: trace, debug, info, warn, error, fatal. При тестах журнал выключен (logger.js)
