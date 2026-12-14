@@ -1,20 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useId } from 'react';
+import { useModalDialog } from './useModalDialog.js';
 
-// Окно подтверждения на элементе <dialog>. showModal() блокирует страницу под окном, Esc закрывает его.
-// Открыто окно или нет, решает родитель через проп open; эффект приводит к этому настоящий <dialog>
+// Окно подтверждения опасного действия (удаление, блокировка, смена роли) на элементе <dialog>.
+// Esc и «Отмена» вызывают onCancel. id заголовка — useId(): на странице бывает несколько таких окон
 export default function ConfirmDialog({ open, title, text, confirmText, onConfirm, onCancel }) {
-  const dialogRef = useRef(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+  const dialogRef = useModalDialog(open);
+  const titleId = useId();
 
   return (
-    <dialog className="dialog" ref={dialogRef} onClose={onCancel} aria-labelledby="confirm-title">
+    <dialog className="dialog" ref={dialogRef} onClose={onCancel} aria-labelledby={titleId}>
       <div className="dialog__body">
-        <h2 className="dialog__title" id="confirm-title">{title}</h2>
+        <h2 className="dialog__title" id={titleId}>{title}</h2>
         <p>{text}</p>
         <div className="actions">
           <button className="button button--ghost" type="button" onClick={onCancel}>Отмена</button>

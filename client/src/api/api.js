@@ -31,16 +31,28 @@ async function baseQueryWithSignOut(args, queryApi, extraOptions) {
 }
 
 // Теги кэша (подраздел 2.6): после изменения RTK Query сам перезапрашивает запросы с теми же тегами.
-// { type: 'Ad', id: 'LIST' } — все списки объявлений (каталог, «Мои», похожие, города), { type: 'Ad', id: 5 } — карточка.
-// id объявления всегда приводится к числу: из адреса страницы он приходит строкой '5', из списка — числом 5.
-// Теги Chat, Message и Complaint появятся вместе с чатами и админ-разделом (этап 5)
+// { type: 'Ad', id: 'LIST' } — все списки объявлений (каталог, «Мои», похожие, города, админский список),
+// { type: 'Ad', id: 5 } — карточка. Строка 'Ad' без id сбрасывает все теги этого типа.
+// id из адреса страницы приходит строкой '5', из списка — числом 5, поэтому всегда приводится к числу
 const adTag = (id) => ({ type: 'Ad', id: Number(id) });
 const AD_LISTS = { type: 'Ad', id: 'LIST' };
+// Список диалогов (он же — счётчик непрочитанных в шапке) и заголовок одного диалога
+const CHAT_LIST = { type: 'Chat', id: 'LIST' };
+const chatTag = (id) => ({ type: 'Chat', id: Number(id) });
+// Лента сообщений одного диалога: все её загруженные порции — одна запись кэша
+const messagesTag = (chatId) => ({ type: 'Message', id: Number(chatId) });
+const COMPLAINT_LIST = { type: 'Complaint', id: 'LIST' };
+const USER_LIST = { type: 'User', id: 'LIST' };
+const CATEGORY_LIST = { type: 'Category', id: 'LIST' };
+
+// Опрос (подраздел 2.4.3): лента открытого диалога — раз в 5 с, список диалогов и счётчик в шапке — раз в 15 с
+export const MESSAGES_POLL_MS = 5_000;
+export const CHATS_POLL_MS = 15_000;
 
 export const api = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithSignOut,
-  tagTypes: ['Ad', 'Category', 'User'],
+  tagTypes: ['Ad', 'Category', 'User', 'Chat', 'Message', 'Complaint'],
   endpoints: (build) => ({
     login: build.mutation({
       query: (credentials) => ({ url: 'auth/login', method: 'POST', body: credentials }),
@@ -52,7 +64,7 @@ export const api = createApi({
 
     getCategories: build.query({
       query: () => 'categories',
-      providesTags: [{ type: 'Category', id: 'LIST' }],
+      providesTags: [CATEGORY_LIST],
     }),
 
     // Публичный каталог. params — уже готовые параметры адреса (catalogParams.js: toApiParams)
@@ -84,20 +96,22 @@ export const api = createApi({
       query: (ad) => ({ url: 'ads', method: 'POST', body: ad }),
       invalidatesTags: [AD_LISTS],
     }),
-    // Форма отправляет объявление целиком, вместе с mediaIds, поэтому PUT (полная замена)
+    // Форма отправляет объявление целиком, вместе с mediaIds, поэтому PUT (полная замена).
+    // 'Chat' — заголовок объявления показывается и в списке диалогов
     updateAd: build.mutation({
       query: ({ id, ...ad }) => ({ url: `ads/${id}`, method: 'PUT', body: ad }),
-      invalidatesTags: (result, error, { id }) => [adTag(id), AD_LISTS],
+      invalidatesTags: (result, error, { id }) => [adTag(id), AD_LISTS, 'Chat'],
     }),
     // Часть полей — быстрая смена состояния («Продано») на карточке и в «Моих объявлениях»
     patchAd: build.mutation({
       query: ({ id, ...changes }) => ({ url: `ads/${id}`, method: 'PATCH', body: changes }),
       invalidatesTags: (result, error, { id }) => [adTag(id), AD_LISTS],
     }),
-    // Только списки: страницу удалённого объявления перезапрашивать незачем — сервер ответит 404
+    // Только списки: страницу удалённого объявления перезапрашивать незачем — сервер ответит 404.
+    // Диалоги по удалённому объявлению остаются с ad: null, жалобы на него удаляются вместе с ним
     deleteAd: build.mutation({
       query: (id) => ({ url: `ads/${id}`, method: 'DELETE' }),
-      invalidatesTags: [AD_LISTS],
+      invalidatesTags: [AD_LISTS, 'Chat', COMPLAINT_LIST],
     }),
 
     // Загрузка одной фотографии (multipart/form-data, поле file). body — Blob после сжатия в браузере.
@@ -119,13 +133,115 @@ export const api = createApi({
       query: () => 'users/me',
       providesTags: [{ type: 'User', id: 'ME' }],
     }),
-    // Имя продавца показывается в объявлениях, поэтому после его смены сбрасываются все теги Ad
+    // Имя показывается в объявлениях, у собеседников в диалогах и в списке пользователей у администратора,
+    // поэтому после его смены сбрасываются все теги User, Ad и Chat
     updateProfile: build.mutation({
       query: (changes) => ({ url: 'users/me', method: 'PATCH', body: changes }),
-      invalidatesTags: [{ type: 'User', id: 'ME' }, 'Ad'],
+      invalidatesTags: ['User', 'Ad', 'Chat'],
     }),
     changePassword: build.mutation({
       query: (passwords) => ({ url: 'users/me/password', method: 'PUT', body: passwords }),
+    }),
+
+    // ---------- Диалоги (подраздел 2.4.3) ----------
+
+    // Свои диалоги с последним сообщением и числом непрочитанных. Этот же запрос даёт счётчик в шапке:
+    // шапка и страница /chats подписаны на одну запись кэша, поэтому запрос уходит один
+    getChats: build.query({
+      query: () => 'chats',
+      providesTags: [CHAT_LIST],
+    }),
+    // Заголовок страницы диалога: объявление и собеседник — в том числе у нового диалога без сообщений
+    getChat: build.query({
+      query: (id) => `chats/${id}`,
+      providesTags: (result, error, id) => [chatTag(id)],
+    }),
+    // «Написать продавцу»: сервер находит начатый диалог (200) или создаёт новый (201) — ответ одинаковый
+    startChat: build.mutation({
+      query: (adId) => ({ url: 'chats', method: 'POST', body: { adId } }),
+      invalidatesTags: [CHAT_LIST],
+    }),
+    // Лента сообщений — infinite query: одна запись кэша хранит несколько порций (pages).
+    // Первая порция — самые новые 50 сообщений (без before), каждая следующая — более ранние,
+    // чем первое сообщение предыдущей порции («Показать ранние»). Опрос и инвалидация тега перезапрашивают
+    // все загруженные порции по очереди, начиная с самой новой: лента остаётся без пропусков
+    getMessages: build.infiniteQuery({
+      infiniteQueryOptions: {
+        initialPageParam: null,
+        getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.items[0].id : undefined),
+      },
+      query: ({ queryArg: chatId, pageParam }) => ({
+        url: `chats/${chatId}/messages`,
+        params: pageParam ? { before: pageParam } : undefined,
+      }),
+      providesTags: (result, error, chatId) => [messagesTag(chatId)],
+    }),
+    // После отправки — перезапрос ленты и списка диалогов (последнее сообщение и порядок диалогов)
+    sendMessage: build.mutation({
+      query: ({ chatId, text }) => ({ url: `chats/${chatId}/messages`, method: 'POST', body: { text } }),
+      invalidatesTags: (result, error, { chatId }) => [messagesTag(chatId), CHAT_LIST],
+    }),
+    // Отметка прочтения меняет только число непрочитанных — перезапрашивается список (и счётчик в шапке)
+    markChatRead: build.mutation({
+      query: (chatId) => ({ url: `chats/${chatId}/read`, method: 'POST' }),
+      invalidatesTags: [CHAT_LIST],
+    }),
+
+    // ---------- Жалобы и модерация (подраздел 2.4.2) ----------
+
+    // Жалоба пользователя. 409 — уже жаловался, 400 — своё объявление (сервер присылает понятный текст)
+    createComplaint: build.mutation({
+      query: (complaint) => ({ url: 'moderation/complaints', method: 'POST', body: complaint }),
+      invalidatesTags: [COMPLAINT_LIST],
+    }),
+    // Очередь жалоб (status: open — по умолчанию) и история решений (resolved, rejected)
+    getComplaints: build.query({
+      query: (params) => ({ url: 'moderation/complaints', params }),
+      providesTags: [COMPLAINT_LIST],
+    }),
+    // Решение: body — { decision: 'block', comment } или { decision: 'reject' } (moderationForms.js).
+    // Блокировка скрывает объявление из всех списков и закрывает остальные жалобы на него, поэтому сбрасываются
+    // все теги Ad. Теги сбрасываются и при ошибке: на 409 «уже рассмотрена» очередь сама обновится
+    decideComplaint: build.mutation({
+      query: ({ id, body }) => ({ url: `moderation/complaints/${id}`, method: 'PATCH', body }),
+      invalidatesTags: (result, error, { body }) => (body.decision === 'block' ? [COMPLAINT_LIST, 'Ad'] : [COMPLAINT_LIST]),
+    }),
+    // Все объявления для администратора, включая заблокированные: тот же тег списков, что у каталога
+    getModerationAds: build.query({
+      query: (params) => ({ url: 'moderation/ads', params }),
+      providesTags: [AD_LISTS],
+    }),
+    // Прямая блокировка с причиной или разблокировка. Блокировка закрывает открытые жалобы — сбрасывается и очередь
+    moderateAd: build.mutation({
+      query: ({ id, body }) => ({ url: `moderation/ads/${id}`, method: 'PATCH', body }),
+      invalidatesTags: (result, error, { id }) => [adTag(id), AD_LISTS, COMPLAINT_LIST],
+    }),
+
+    // ---------- Пользователи и категории (администратор) ----------
+
+    getUsers: build.query({
+      query: (params) => ({ url: 'users', params }),
+      providesTags: [USER_LIST],
+    }),
+    // changes — { isBlocked } или { role }. Объявления заблокированного пользователя пропадают из каталога,
+    // поэтому сбрасываются и все теги Ad
+    updateUser: build.mutation({
+      query: ({ id, changes }) => ({ url: `users/${id}`, method: 'PATCH', body: changes }),
+      invalidatesTags: [USER_LIST, 'Ad'],
+    }),
+    createCategory: build.mutation({
+      query: (name) => ({ url: 'categories', method: 'POST', body: { name } }),
+      invalidatesTags: [CATEGORY_LIST],
+    }),
+    // Название категории показывается в объявлениях — сбрасываются и они
+    renameCategory: build.mutation({
+      query: ({ id, name }) => ({ url: `categories/${id}`, method: 'PATCH', body: { name } }),
+      invalidatesTags: [CATEGORY_LIST, 'Ad'],
+    }),
+    // Категорию с объявлениями сервер не удаляет (409 с понятным текстом)
+    deleteCategory: build.mutation({
+      query: (id) => ({ url: `categories/${id}`, method: 'DELETE' }),
+      invalidatesTags: [CATEGORY_LIST],
     }),
   }),
 });
@@ -156,4 +272,20 @@ export const {
   useGetProfileQuery,
   useUpdateProfileMutation,
   useChangePasswordMutation,
+  useGetChatsQuery,
+  useGetChatQuery,
+  useStartChatMutation,
+  useGetMessagesInfiniteQuery,
+  useSendMessageMutation,
+  useMarkChatReadMutation,
+  useCreateComplaintMutation,
+  useGetComplaintsQuery,
+  useDecideComplaintMutation,
+  useGetModerationAdsQuery,
+  useModerateAdMutation,
+  useGetUsersQuery,
+  useUpdateUserMutation,
+  useCreateCategoryMutation,
+  useRenameCategoryMutation,
+  useDeleteCategoryMutation,
 } = api;

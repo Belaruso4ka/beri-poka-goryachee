@@ -13,11 +13,12 @@ export const SORT_LABELS = {
 export const DEFAULT_SORT = 'new';
 
 // Правила чтения одного параметра из адреса: вернуть нормализованную строку или '' (параметр неверный — не задан).
-// Адрес можно отредактировать руками; неверное значение лучше молча убрать, чем получить от сервера 400
-const text = (value) => value.trim().slice(0, 100);
+// Адрес можно отредактировать руками; неверное значение лучше молча убрать, чем получить от сервера 400.
+// text и oneOf нужны и вкладкам админ-раздела (adminForms.js)
+export const text = (value) => value.trim().slice(0, 100);
 const positiveInt = (value) => (/^[1-9]\d*$/.test(value) ? value : '');
 const price = (value) => (/^\d+$/.test(value) && Number(value) <= MAX_PRICE ? String(Number(value)) : '');
-const oneOf = (allowed) => (value) => (allowed.includes(value) ? value : '');
+export const oneOf = (allowed) => (value) => (allowed.includes(value) ? value : '');
 
 // Каталог «/» (GET /ads)
 export const CATALOG_FIELDS = {

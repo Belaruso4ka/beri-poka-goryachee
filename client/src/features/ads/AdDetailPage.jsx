@@ -10,14 +10,16 @@ import SimilarAds from './SimilarAds.jsx';
 import StatusBadge from './StatusBadge.jsx';
 import StatusSelect from './StatusSelect.jsx';
 import { formatDate, formatPrice } from './adFormat.js';
+import AdContactActions from './AdContactActions.jsx';
+import AdModerationDialogs from '../moderation/AdModerationDialogs.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import Loader from '../../components/Loader.jsx';
 import Message from '../../components/Message.jsx';
 
 /**
  * Карточка объявления /ads/:id (Ф3): галерея, цена, описание, продавец, отметки «Продано» и «Заблокировано»,
- * похожие объявления. Владельцу — правка, смена состояния и удаление, администратору — удаление любого.
- * Кнопки «Написать продавцу» и «Пожаловаться» появятся вместе с чатами и жалобами (этап 5)
+ * похожие объявления. Остальным (и гостю) у опубликованного — «Написать продавцу» и «Пожаловаться».
+ * Владельцу — правка, смена состояния и удаление; администратору — блокировка, разблокировка и удаление
  */
 export default function AdDetailPage() {
   const { id } = useParams();
@@ -28,6 +30,8 @@ export default function AdDetailPage() {
   const { data: ad, isLoading, isError, error, refetch } = useGetAdQuery(id);
   const [deleteAd, { isLoading: isDeleting }] = useDeleteAdMutation();
   const [isConfirmOpen, setConfirmOpen] = useState(false);
+  // Окно модерации: { action: 'block' | 'unblock', ad } или null
+  const [moderation, setModeration] = useState(null);
 
   // Куда вести «Назад»: список, с которого пришли (с фильтрами), иначе — каталог
   const backTo = location.state?.backTo ?? '/';
@@ -39,6 +43,7 @@ export default function AdDetailPage() {
 
   const isOwner = Boolean(ad && user && ad.owner.id === user.id);
   const isAdmin = user?.role === 'admin';
+  const isBlocked = ad?.moderationStatus === 'blocked';
 
   async function handleDelete() {
     setConfirmOpen(false);
@@ -107,6 +112,9 @@ export default function AdDetailPage() {
               <div className="details__row"><dt>Опубликовано</dt><dd>{formatDate(ad.createdAt)}</dd></div>
             </dl>
 
+            {/* Заблокированное объявление чужим не видно, а сервер не дал бы ни написать, ни пожаловаться (404) */}
+            {!isOwner && !isBlocked && <AdContactActions ad={ad} />}
+
             {isOwner && (
               <section className="owner-panel" aria-labelledby="owner-panel-title">
                 <h2 className="owner-panel__title" id="owner-panel-title">Ваше объявление</h2>
@@ -120,14 +128,24 @@ export default function AdDetailPage() {
                 </div>
               </section>
             )}
-            {isAdmin && !isOwner && (
+            {isAdmin && (
               <section className="owner-panel owner-panel--admin" aria-labelledby="admin-panel-title">
                 <h2 className="owner-panel__title" id="admin-panel-title">Администратор</h2>
                 <div className="actions">
-                  <button className="button button--danger" type="button" disabled={isDeleting}
-                    onClick={() => setConfirmOpen(true)}>
-                    {isDeleting ? 'Удаляем…' : 'Удалить объявление'}
-                  </button>
+                  {isBlocked ? (
+                    <button className="button button--ghost" type="button"
+                      onClick={() => setModeration({ action: 'unblock', ad })}>Разблокировать</button>
+                  ) : (
+                    <button className="button button--danger" type="button"
+                      onClick={() => setModeration({ action: 'block', ad })}>Заблокировать</button>
+                  )}
+                  {/* Своё объявление администратор удаляет кнопкой из панели владельца выше */}
+                  {!isOwner && (
+                    <button className="button button--danger" type="button" disabled={isDeleting}
+                      onClick={() => setConfirmOpen(true)}>
+                      {isDeleting ? 'Удаляем…' : 'Удалить объявление'}
+                    </button>
+                  )}
                 </div>
               </section>
             )}
@@ -158,6 +176,7 @@ export default function AdDetailPage() {
         onConfirm={handleDelete}
         onCancel={() => setConfirmOpen(false)}
       />
+      <AdModerationDialogs target={moderation} onClose={() => setModeration(null)} />
     </>
   );
 }

@@ -1,16 +1,20 @@
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
-import { signOut } from '../api/api.js';
+import { CHATS_POLL_MS, signOut, useGetChatsQuery } from '../api/api.js';
 import { selectUser } from '../features/auth/authSlice.js';
+import { totalUnread } from '../features/chats/chatFormat.js';
 import { notify } from '../features/notifications/notificationsSlice.js';
 import Toasts from '../features/notifications/Toasts.jsx';
 
-// Общий каркас всех страниц: шапка (меню по таблице 2.15), подвал и место (Outlet), куда роутер подставляет страницу.
-// Пункт «Сообщения» со счётчиком непрочитанных появится вместе с чатами (этап 5)
+// Общий каркас всех страниц: шапка (меню по таблице 2.15), подвал и место (Outlet), куда роутер подставляет страницу
 export default function Layout() {
   const user = useSelector(selectUser);
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  // Счётчик непрочитанных: список диалогов раз в 15 с. Гостю запрос не нужен (skip).
+  // Заодно опрос замечает блокировку учётной записи: на 403 ACCOUNT_BLOCKED клиент выходит (api.js)
+  const { data: chats } = useGetChatsQuery(undefined, { skip: !user, pollingInterval: CHATS_POLL_MS });
+  const unread = user ? totalUnread(chats) : 0;
 
   // После выхода — в каталог. Иначе закрытая страница отправила бы на вход и запомнила свой адрес (RequireAuth),
   // и следующий вошедший попал бы на «Мои объявления» или профиль предыдущего пользователя.
@@ -35,6 +39,13 @@ export default function Layout() {
             {user ? (
               <>
                 <NavLink className="nav__link" to="/my/ads">Мои объявления</NavLink>
+                <NavLink className="nav__link" to="/chats">
+                  Сообщения
+                  {/* Скрытый текст: диктор прочитает «Сообщения, непрочитанных: 2», а не «Сообщения 2» */}
+                  {unread > 0 && (
+                    <span className="count-badge nav__count"><span className="visually-hidden">, непрочитанных: </span>{unread}</span>
+                  )}
+                </NavLink>
                 <NavLink className="nav__link" to="/profile">Профиль</NavLink>
                 {user.role === 'admin' && <NavLink className="nav__link" to="/admin">Админ</NavLink>}
                 <span className="nav__user">{user.name}</span>
