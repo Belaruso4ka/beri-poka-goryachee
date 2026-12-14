@@ -1,0 +1,126 @@
+# CI курсовой «Бери, пока горячее» (GitHub Actions). На каждый push и pull request:
+#   задание «Линт и тесты»: npm ci → ESLint → Jest (сервер) → Vitest (клиент) → Playwright (e2e в Chromium);
+#   задание «Образы Docker» (после успешных тестов): сборка образов сервера и клиента и проверка запуском
+#   в Docker Compose. Образы никуда не публикуются.
+# Файл лежит в корне репозитория (папка src архива): .github/workflows/ci.yml
+name: CI
+
+on:
+  push:
+  pull_request:
+  # Кнопка «Run workflow» на вкладке Actions — запустить вручную без нового коммита
+  workflow_dispatch:
+
+# Только чтение кода: workflow ничего не публикует и не меняет в репозитории
+permissions:
+  contents: read
+
+# Новый push в ту же ветку отменяет ещё идущий прогон предыдущего коммита
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Та же мажорная версия Node.js, что на ноутбуке разработки (README: Node.js 22.12+, проверено на 24)
+  NODE_VERSION: '24'
+  # Без телеметрии swagger-ui (пакет @scarf/scarf) и без проверки обновлений Prisma
+  SCARF_ANALYTICS: 'false'
+  CHECKPOINT_DISABLE: '1'
+
+jobs:
+  test:
+    name: Линт и тесты
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Код репозитория
+        uses: actions/checkout@v7
+
+      - name: Node.js ${{ env.NODE_VERSION }} и кэш npm
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      # Точно по package-lock.json. Скрипты установки выполняются (разрешены полем allowScripts
+      # в package.json): сборка better-sqlite3, движок миграций Prisma, генерация Prisma Client
+      - name: Зависимости (npm ci)
+        run: npm ci --no-audit --no-fund
+
+      - name: ESLint (server, client, e2e)
+        run: npm run lint
+
+      # Своя база db/test.db (globalSetup: prisma migrate deploy); в том числе матрица прав
+      # и сверка server/openapi.yaml с кодом
+      - name: Jest — сервер
+        run: npm test -w server
+
+      - name: Vitest — клиент
+        run: npm test -w client
+
+      # Chromium и системные библиотеки для него (--with-deps ставит их через apt)
+      - name: Браузер для Playwright
+        run: npx playwright install --with-deps chromium
+
+      # Playwright сам поднимает сервер (3100, база db/e2e.db) и сборку клиента (5174) — e2e/playwright.config.js
+      - name: Playwright — сценарий приёмки и проверки доступа
+        run: npm run test:e2e
+
+      # При падении: HTML-отчёт и след (trace) — вкладка Summary прогона, раздел Artifacts.
+      # Открыть: распаковать и выполнить npx playwright show-report <папка playwright-report>
+      - name: Отчёт Playwright (только при падении)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  docker:
+    name: Образы Docker
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Код репозитория
+        uses: actions/checkout@v7
+
+      # Те же команды и теги, что в deploy/README.md; контекст сборки — корень репозитория (папка src)
+      - name: Сборка образа сервера
+        run: docker build -f deploy/server.Dockerfile -t beri-server:local .
+
+      - name: Сборка образа клиента
+        run: docker build -f deploy/client.Dockerfile -t beri-client:local .
+
+      - name: Размер образов
+        run: docker image ls "beri-*"
+
+      # Секрет создаётся на время прогона и в git не хранится; docker-compose.yml без него не запускается
+      - name: Секрет JWT для проверки
+        run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      # Образы уже собраны — Compose берёт их по тегам. --wait ждёт, пока оба сервиса станут healthy
+      # (сервер: миграции и демо-данные, затем /api/health; клиент: nginx /healthz)
+      - name: Запуск в Docker Compose
+        run: docker compose -f deploy/docker-compose.yml up -d --wait --wait-timeout 180
+
+      # Через nginx клиента, как в браузере: SPA, API с демо-данными, документация
+      - name: Проверка через http://localhost:8080
+        run: |
+          curl -fsS http://localhost:8080/api/health
+          echo
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS "http://localhost:8080/api/ads?limit=1" | grep -Eq '"total":[1-9]'
+          curl -fsS -o /dev/null http://localhost:8080/docs/
+          echo "SPA, API, демо-данные и Swagger UI отвечают"
+
+      - name: Журнал контейнеров (только при падении)
+        if: failure()
+        run: docker compose -f deploy/docker-compose.yml logs --no-color
+
+      - name: Остановка и удаление томов
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml down -v

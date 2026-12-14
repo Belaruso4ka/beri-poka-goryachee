@@ -1,0 +1,1789 @@
+# Спецификация OpenAPI 3 для REST API «Бери, пока горячее» (курсовая работа, вариант 08).
+# Создана командой npm run openapi из server/src/docs/swagger.js и комментариев @openapi в server/src/routes.
+# Вручную не править: после изменения API выгрузить заново. Тест server/tests/openapi.test.js сверяет файл с кодом.
+# Интерактивная документация — Swagger UI: http://localhost:3000/docs
+openapi: 3.0.3
+info:
+  title: Бери, пока горячее — API объявлений
+  version: 0.10.0
+  description: "REST API курсовой работы «Бери, пока горячее». Каталог, карточка объявления, категории и города открыты всем; остальные операции требуют токен: получите его в /api/auth/login (например, anna@example.com / anna12345 или admin@example.com / admin12345) и нажмите Authorize. Присланный токен проверяется на любом маршруте: недействительный — 401, токен заблокированного пользователя — 403 с code ACCOUNT_BLOCKED."
+servers:
+  - url: /
+tags:
+  - name: Auth
+    description: Регистрация и вход
+  - name: Users
+    description: Профиль; управление пользователями (администратор)
+  - name: Categories
+    description: Справочник категорий
+  - name: Ads
+    description: Каталог, объявления, похожие объявления
+  - name: Uploads
+    description: Фотографии объявлений
+  - name: Chats
+    description: Диалоги покупателя и продавца
+  - name: Moderation
+    description: Жалобы и модерация объявлений
+  - name: Health
+    description: Проверка работоспособности
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Role:
+      type: string
+      enum:
+        - user
+        - admin
+      default: user
+    AdStatus:
+      type: string
+      enum:
+        - active
+        - reserved
+        - sold
+      default: active
+      description: Состояние сделки; меняет владелец
+    ModerationStatus:
+      type: string
+      enum:
+        - published
+        - blocked
+      description: Результат модерации; меняет администратор
+    RegisterInput:
+      type: object
+      required:
+        - email
+        - password
+        - name
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          example: vera@example.com
+        password:
+          type: string
+          minLength: 8
+          description: От 8 символов, не больше 72 байт
+          example: vera12345
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Вера
+        city:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 50
+          example: Брест
+          description: Необязателен
+    LoginInput:
+      type: object
+      required:
+        - email
+        - password
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          example: anna@example.com
+        password:
+          type: string
+          example: anna12345
+    OwnUser:
+      type: object
+      description: Пользователь, каким его видит он сам
+      properties:
+        id:
+          type: integer
+          example: 1
+        email:
+          type: string
+          example: anna@example.com
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Анна
+        city:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 50
+          example: Брест
+          description: Необязателен
+        role:
+          $ref: "#/components/schemas/Role"
+    AuthResult:
+      type: object
+      properties:
+        token:
+          type: string
+          description: "JWT для заголовка Authorization: Bearer <token>, действует 1 ч"
+        user:
+          $ref: "#/components/schemas/OwnUser"
+    Profile:
+      allOf:
+        - $ref: "#/components/schemas/OwnUser"
+        - type: object
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+    ProfilePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Анна
+        city:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 50
+          example: Брест
+          description: null или пустая строка — убрать город
+      example:
+        name: Анна
+        city: Брест
+    PasswordChange:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+      additionalProperties: false
+      properties:
+        currentPassword:
+          type: string
+          example: anna12345
+        newPassword:
+          type: string
+          minLength: 8
+          example: anna54321
+    AdminUser:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 4
+        email:
+          type: string
+          example: viktor@example.com
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Виктор
+        city:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 50
+          example: Минск
+          description: Необязателен
+        role:
+          $ref: "#/components/schemas/Role"
+        isBlocked:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+    UserAdminPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        isBlocked:
+          type: boolean
+        role:
+          $ref: "#/components/schemas/Role"
+      example:
+        isBlocked: true
+    UserList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUser"
+        total:
+          type: integer
+          description: Сколько записей подходит под фильтры всего
+          example: 4
+        limit:
+          type: integer
+          example: 20
+        offset:
+          type: integer
+          example: 0
+    Category:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 3
+        name:
+          type: string
+          example: Велосипеды и самокаты
+    CategoryInput:
+      type: object
+      required:
+        - name
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Музыкальные инструменты
+    AdOwner:
+      type: object
+      description: Продавец; email не раскрывается
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Анна
+        city:
+          type: string
+          nullable: true
+          minLength: 2
+          maxLength: 50
+          example: Брест
+          description: Необязателен
+    AdBase:
+      type: object
+      description: Поля, общие для карточки и элемента списка
+      properties:
+        id:
+          type: integer
+          example: 37
+        title:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: Велосипед Stels Navigator 500
+        price:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          example: 320
+          description: 0 — отдаю даром
+        status:
+          $ref: "#/components/schemas/AdStatus"
+        city:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Брест
+          description: Первая буква приводится к заглавной
+        moderationStatus:
+          $ref: "#/components/schemas/ModerationStatus"
+        blockReason:
+          type: string
+          nullable: true
+          description: Причина блокировки; null у опубликованного
+        createdAt:
+          type: string
+          format: date-time
+          description: Ставит сервер при создании
+        updatedAt:
+          type: string
+          format: date-time
+          description: Обновляется при каждом изменении
+        category:
+          $ref: "#/components/schemas/Category"
+        owner:
+          $ref: "#/components/schemas/AdOwner"
+    MediaItem:
+      type: object
+      description: Фотография в галерее; position 0 — обложка
+      properties:
+        id:
+          type: integer
+          example: 51
+        url:
+          type: string
+          example: /uploads/6f1d2c0e-3b7a-4c55-9e0d-2f4c8a1b9d70.jpg
+        position:
+          type: integer
+          minimum: 0
+          maximum: 4
+          example: 0
+    Ad:
+      description: "Карточка объявления: с описанием и галереей"
+      allOf:
+        - $ref: "#/components/schemas/AdBase"
+        - type: object
+          properties:
+            description:
+              type: string
+              maxLength: 1000
+              default: ""
+              example: Катался два сезона, весной заменил цепь.
+            media:
+              type: array
+              items:
+                $ref: "#/components/schemas/MediaItem"
+    AdListItem:
+      description: "Объявление в списке: без description, вместо галереи — адрес обложки"
+      allOf:
+        - $ref: "#/components/schemas/AdBase"
+        - type: object
+          properties:
+            coverUrl:
+              type: string
+              nullable: true
+              example: /uploads/seed-1-0.svg
+              description: Адрес обложки; null — фотографий нет
+    AdInput:
+      type: object
+      required:
+        - title
+        - categoryId
+        - price
+        - city
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: Велосипед Stels Navigator 500
+        categoryId:
+          type: integer
+          minimum: 1
+          example: 3
+        price:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          example: 320
+          description: 0 — отдаю даром
+        status:
+          $ref: "#/components/schemas/AdStatus"
+        city:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Брест
+          description: Первая буква приводится к заглавной
+        description:
+          type: string
+          maxLength: 1000
+          default: ""
+          example: Катался два сезона, весной заменил цепь.
+        mediaIds:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+          example:
+            - 51
+          description: id загруженных (POST /api/uploads) своих фотографий в порядке показа, первая — обложка
+    AdPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 3
+          maxLength: 100
+          example: Велосипед Stels Navigator 500
+        categoryId:
+          type: integer
+          minimum: 1
+          example: 3
+        price:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          example: 320
+          description: 0 — отдаю даром
+        status:
+          $ref: "#/components/schemas/AdStatus"
+        city:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Брест
+          description: Первая буква приводится к заглавной
+        description:
+          type: string
+          maxLength: 1000
+          default: ""
+          example: Катался два сезона, весной заменил цепь.
+        mediaIds:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+          example:
+            - 51
+          description: id загруженных (POST /api/uploads) своих фотографий в порядке показа, первая — обложка
+      example:
+        price: 280
+        status: reserved
+    AdList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdListItem"
+        total:
+          type: integer
+          description: Сколько записей подходит под фильтры всего
+          example: 30
+        limit:
+          type: integer
+          example: 20
+        offset:
+          type: integer
+          example: 0
+    UploadResult:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: Передаётся в mediaIds объявления
+          example: 51
+        url:
+          type: string
+          example: /uploads/6f1d2c0e-3b7a-4c55-9e0d-2f4c8a1b9d70.jpg
+    ChatInput:
+      type: object
+      required:
+        - adId
+      additionalProperties: false
+      properties:
+        adId:
+          type: integer
+          minimum: 1
+          example: 1
+    Chat:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        ad:
+          type: object
+          nullable: true
+          description: null — объявление удалено, переписка сохранилась
+          properties:
+            id:
+              type: integer
+              example: 1
+            title:
+              type: string
+              example: Велосипед Stels Navigator 500
+            coverUrl:
+              type: string
+              nullable: true
+              example: /uploads/seed-1-0.svg
+              description: Адрес обложки; null — фотографий нет
+        companion:
+          type: object
+          properties:
+            id:
+              type: integer
+              example: 2
+            name:
+              type: string
+              example: Борис
+          description: Второй участник диалога
+        lastMessage:
+          type: object
+          nullable: true
+          description: null — сообщений ещё нет
+          properties:
+            text:
+              type: string
+              example: Можно посмотреть завтра?
+            createdAt:
+              type: string
+              format: date-time
+            senderId:
+              type: integer
+              example: 2
+        unreadCount:
+          type: integer
+          minimum: 0
+          example: 1
+          description: Сообщения собеседника новее своей отметки прочтения
+    MessageInput:
+      type: object
+      required:
+        - text
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          example: Здравствуйте! Ещё продаётся?
+    Message:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 4
+        text:
+          type: string
+          example: Можно посмотреть завтра?
+        createdAt:
+          type: string
+          format: date-time
+        senderId:
+          type: integer
+          example: 2
+    MessagePage:
+      type: object
+      properties:
+        items:
+          type: array
+          description: По возрастанию времени
+          items:
+            $ref: "#/components/schemas/Message"
+        hasMore:
+          type: boolean
+          description: "Есть более ранние сообщения: запросить с before = id первого из items"
+        companionLastReadAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Когда собеседник последний раз открывал диалог
+    ComplaintReason:
+      type: string
+      enum:
+        - spam
+        - fraud
+        - prohibited
+        - wrong_category
+        - other
+      description: spam, мошенничество, запрещённый товар, неверная категория, другое
+    ComplaintStatus:
+      type: string
+      enum:
+        - open
+        - resolved
+        - rejected
+      default: open
+    ComplaintInput:
+      type: object
+      required:
+        - adId
+        - reason
+      additionalProperties: false
+      properties:
+        adId:
+          type: integer
+          minimum: 1
+          example: 7
+        reason:
+          $ref: "#/components/schemas/ComplaintReason"
+        comment:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: При reason = other обязателен, от 5 символов
+      example:
+        adId: 7
+        reason: spam
+    ComplaintDecision:
+      type: object
+      required:
+        - decision
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum:
+            - block
+            - reject
+        comment:
+          type: string
+          nullable: true
+          maxLength: 500
+          description: При block обязателен (5–500 символов) и становится причиной блокировки
+      example:
+        decision: block
+        comment: Объявление-дубликат, повторяется трижды
+    Complaint:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 3
+        reason:
+          $ref: "#/components/schemas/ComplaintReason"
+        comment:
+          type: string
+          nullable: true
+        status:
+          $ref: "#/components/schemas/ComplaintStatus"
+        decisionComment:
+          type: string
+          nullable: true
+          description: Комментарий администратора
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        ad:
+          type: object
+          properties:
+            id:
+              type: integer
+              example: 7
+            title:
+              type: string
+              example: Детская коляска 2 в 1
+            status:
+              $ref: "#/components/schemas/AdStatus"
+            moderationStatus:
+              $ref: "#/components/schemas/ModerationStatus"
+            blockReason:
+              type: string
+              nullable: true
+            coverUrl:
+              type: string
+              nullable: true
+              example: /uploads/seed-1-0.svg
+              description: Адрес обложки; null — фотографий нет
+            owner:
+              type: object
+              properties:
+                id:
+                  type: integer
+                  example: 1
+                name:
+                  type: string
+                  example: Анна
+        author:
+          type: object
+          properties:
+            id:
+              type: integer
+              example: 2
+            name:
+              type: string
+              example: Борис
+        resolvedBy:
+          type: object
+          properties:
+            id:
+              type: integer
+              example: 3
+            name:
+              type: string
+              example: Администратор
+          nullable: true
+    ComplaintList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Complaint"
+        total:
+          type: integer
+          description: Сколько записей подходит под фильтры всего
+          example: 2
+        limit:
+          type: integer
+          example: 20
+        offset:
+          type: integer
+          example: 0
+    ModerationAdPatch:
+      oneOf:
+        - type: object
+          title: Заблокировать
+          required:
+            - moderationStatus
+            - reason
+          additionalProperties: false
+          properties:
+            moderationStatus:
+              type: string
+              enum:
+                - blocked
+            reason:
+              type: string
+              minLength: 5
+              maxLength: 500
+              example: Запрещённый товар
+        - type: object
+          title: Разблокировать
+          required:
+            - moderationStatus
+          additionalProperties: false
+          properties:
+            moderationStatus:
+              type: string
+              enum:
+                - published
+      example:
+        moderationStatus: blocked
+        reason: Запрещённый товар
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+        db:
+          type: string
+          example: ok
+        uptime:
+          type: integer
+          description: Секунд с запуска сервера
+          example: 120
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+        details:
+          type: array
+          description: Ошибки отдельных полей
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+        code:
+          type: string
+          description: Машиночитаемый признак ошибки, например ACCOUNT_BLOCKED
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
+    Limit:
+      in: query
+      name: limit
+      description: Сколько записей вернуть
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      in: query
+      name: offset
+      description: Сколько записей пропустить
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+  responses:
+    BadRequest:
+      description: Тело или параметры не прошли проверку, либо нарушено правило
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: Данные не прошли проверку
+            details:
+              - field: price
+                message: Цена — целое число от 0 до 1 000 000
+    Unauthorized:
+      description: Нет токена, токен недействителен или неверные email/пароль
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: "Требуется авторизация: заголовок Authorization: Bearer <token>"
+    Forbidden:
+      description: Недостаточно прав (не администратор, чужое объявление) или учётная запись заблокирована
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: Изменять объявление может только его владелец
+    AccountBlocked:
+      description: Учётная запись заблокирована администратором
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: Учётная запись заблокирована администратором
+            code: ACCOUNT_BLOCKED
+    NotFound:
+      description: Ресурс не найден или скрыт от запрашивающего
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: Объявление с id 999 не найдено
+    Conflict:
+      description: "Конфликт с текущим состоянием: email или название заняты, в категории есть объявления, повторная жалоба, жалоба уже рассмотрена, новый диалог по проданному объявлению"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: Жалоба уже рассмотрена
+    PayloadTooLarge:
+      description: Файл больше 2 МБ
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: Файл больше 2 МБ
+    TooManyRequests:
+      description: Слишком много попыток входа и регистрации
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: Слишком много попыток, повторите через 15 минут
+paths:
+  /api/ads:
+    get:
+      tags:
+        - Ads
+      summary: Публичный каталог
+      description: |
+        Опубликованные объявления незаблокированных продавцов в состояниях active и reserved. Одинаков для всех, в том числе для администратора. В элементах списка нет описания.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: q
+          description: Подстрока в заголовке, описании или городе, без учёта регистра; % и _ игнорируются
+          schema:
+            type: string
+            maxLength: 100
+        - in: query
+          name: categoryId
+          schema:
+            type: integer
+            minimum: 1
+        - in: query
+          name: city
+          description: Город, точное совпадение (значение из /api/ads/cities)
+          schema:
+            type: string
+        - in: query
+          name: priceMin
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+        - in: query
+          name: priceMax
+          description: 0 — только «даром»
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 1000000
+        - in: query
+          name: status
+          description: По умолчанию оба
+          schema:
+            type: string
+            enum:
+              - active
+              - reserved
+        - in: query
+          name: sort
+          schema:
+            type: string
+            enum:
+              - new
+              - price_asc
+              - price_desc
+            default: new
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница каталога и общее число найденных
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    post:
+      tags:
+        - Ads
+      summary: Опубликовать объявление
+      description: |
+        Объявление публикуется сразу (постмодерация). id, даты, владельца и статус модерации назначает сервер. Фотографии загружаются заранее (POST /api/uploads), их id передаются в mediaIds в порядке показа: своё фото, ещё не прикреплённое к другому объявлению, иначе 400. Объявление и прикрепление фото — одна транзакция.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdInput"
+      responses:
+        "201":
+          description: Объявление создано. Адрес — в заголовке Location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ad"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+  /api/ads/cities:
+    get:
+      tags:
+        - Ads
+      summary: Города объявлений каталога (для фильтра)
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Города по алфавиту
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                example:
+                  - Барановичи
+                  - Брест
+                  - Кобрин
+  /api/ads/my:
+    get:
+      tags:
+        - Ads
+      summary: Мои объявления
+      description: Свои объявления в любом состоянии, в том числе проданные и заблокированные (с причиной).
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+            maxLength: 100
+        - in: query
+          name: categoryId
+          schema:
+            type: integer
+            minimum: 1
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/AdStatus"
+        - in: query
+          name: moderationStatus
+          schema:
+            $ref: "#/components/schemas/ModerationStatus"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница списка
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+  /api/ads/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - Ads
+      summary: Карточка объявления
+      description: |
+        Публичное объявление (в том числе проданное) видят все. Непубличное (заблокированное или у заблокированного продавца) — только владелец и администратор, остальным 404.
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Объявление
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ad"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags:
+        - Ads
+      summary: Заменить объявление целиком (владелец)
+      description: |
+        Неуказанные status и description получают значения по умолчанию, неуказанный mediaIds — пустой список: все фотографии открепляются и удаляются. Сначала проверяется видимость (не видно — 404), затем владение (видно, но чужое — 403, даже для администратора).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdInput"
+      responses:
+        "200":
+          description: Объявление заменено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ad"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags:
+        - Ads
+      summary: Изменить часть полей, в том числе состояние (владелец)
+      description: Переданный mediaIds заменяет набор фотографий; без mediaIds фотографии не меняются.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdPatch"
+      responses:
+        "200":
+          description: Объявление изменено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ad"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags:
+        - Ads
+      summary: Удалить объявление (владелец или администратор)
+      description: Удаляются фотографии (записи и файлы) и жалобы; диалоги по объявлению сохраняются с ad = null.
+      responses:
+        "204":
+          description: Объявление удалено, тела ответа нет
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/ads/{id}/similar:
+    get:
+      tags:
+        - Ads
+      summary: Похожие объявления (рекомендации)
+      description: |
+        До 4 публичных объявлений той же категории в состояниях active и reserved. Порядок — по баллу сходства S = 3·J + C + P (J — доля общих слов заголовков, C — тот же город, P — близость цен), при равенстве — более новые. Исходное объявление должно быть видно запрашивающему, иначе 404.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Похожие объявления, массив
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 4
+                items:
+                  $ref: "#/components/schemas/AdListItem"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Вход, получение токена
+      description: |
+        Неизвестный email и неверный пароль дают одинаковый ответ 401. Заблокированный пользователь получает 403 (code ACCOUNT_BLOCKED) — только при верном пароле.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Токен для заголовка Authorization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/auth/register:
+    post:
+      tags:
+        - Auth
+      summary: Регистрация
+      description: Email приводится к нижнему регистру. Новый пользователь получает роль user.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: Пользователь создан, выдан токен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/categories:
+    get:
+      tags:
+        - Categories
+      summary: Все категории
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Справочник категорий
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Category"
+    post:
+      tags:
+        - Categories
+      summary: Создать категорию (администратор)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryInput"
+      responses:
+        "201":
+          description: Категория создана, адрес — в заголовке Location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/categories/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      tags:
+        - Categories
+      summary: Переименовать категорию (администратор)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryInput"
+      responses:
+        "200":
+          description: Категория переименована
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags:
+        - Categories
+      summary: Удалить категорию без объявлений (администратор)
+      responses:
+        "204":
+          description: Категория удалена, тела ответа нет
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/chats:
+    get:
+      tags:
+        - Chats
+      summary: Свои диалоги
+      description: |
+        Диалоги, где пользователь — покупатель или продавец и есть хотя бы одно сообщение; сначала диалоги с последними сообщениями. unreadCount — сообщения собеседника новее своей отметки прочтения. Короткий список — массив без пагинации.
+      responses:
+        "200":
+          description: Диалоги
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Chat"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+    post:
+      tags:
+        - Chats
+      summary: Начать диалог по объявлению (найти или создать)
+      description: |
+        Если диалог этого покупателя по объявлению уже есть — 200 с ним (даже если объявление продано), иначе создаётся новый — 201. Объявление не опубликовано или его продавец заблокирован — 404; своё объявление — 400; новый диалог по проданному — 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatInput"
+      responses:
+        "200":
+          description: Диалог уже был
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chat"
+        "201":
+          description: Диалог создан, адрес — в заголовке Location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chat"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/chats/{id}:
+    get:
+      tags:
+        - Chats
+      summary: Диалог (заголовок страницы диалога)
+      description: Объявление и собеседник — в том числе у нового диалога, где ещё нет сообщений.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Диалог
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chat"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/chats/{id}/messages:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags:
+        - Chats
+      summary: Сообщения диалога порциями
+      description: |
+        Сообщения по возрастанию времени. Без before — самые новые; с before — более ранние, чем сообщение с этим id. hasMore — есть ли ещё более ранние. companionLastReadAt — когда собеседник последний раз открывал диалог: свои сообщения не новее этого времени он прочитал.
+      parameters:
+        - in: query
+          name: before
+          description: "id сообщения: вернуть более ранние"
+          schema:
+            type: integer
+            minimum: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Порция сообщений
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags:
+        - Chats
+      summary: Отправить сообщение
+      description: Текст после обрезки пробелов — от 1 до 1000 символов. Своё сообщение сразу считается прочитанным.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageInput"
+      responses:
+        "201":
+          description: Сообщение отправлено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/chats/{id}/read:
+    post:
+      tags:
+        - Chats
+      summary: Отметить диалог прочитанным
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Отметка прочтения поставлена, тела ответа нет
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/health:
+    get:
+      tags:
+        - Health
+      summary: Проверка работоспособности сервера и БД
+      security: []
+      responses:
+        "200":
+          description: Сервер и база данных работают
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: База данных недоступна
+          content:
+            application/json:
+              example:
+                status: error
+                db: unavailable
+  /api/moderation/ads:
+    get:
+      tags:
+        - Moderation
+      summary: Все объявления (администратор)
+      description: Любые объявления — заблокированные, проданные, у заблокированных продавцов; новые сверху.
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+            maxLength: 100
+        - in: query
+          name: moderationStatus
+          schema:
+            $ref: "#/components/schemas/ModerationStatus"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница списка
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/moderation/ads/{id}:
+    patch:
+      tags:
+        - Moderation
+      summary: Заблокировать или разблокировать объявление (администратор)
+      description: |
+        Блокировка требует причину (5–500 символов) и закрывает открытые жалобы на объявление; повторная блокировка заменяет причину. Разблокировка возвращает объявление в каталог.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationAdPatch"
+      responses:
+        "200":
+          description: Объявление после изменения
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ad"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/moderation/complaints:
+    post:
+      tags:
+        - Moderation
+      summary: Пожаловаться на объявление
+      description: |
+        Жаловаться можно на опубликованное объявление незаблокированного продавца (иначе 404) и только на чужое (своё — 400). Одна жалоба от пользователя на объявление: повтор — 409. При причине other комментарий обязателен (от 5 символов).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ComplaintInput"
+      responses:
+        "201":
+          description: Жалоба принята, состояние open
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Complaint"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags:
+        - Moderation
+      summary: Очередь жалоб (администратор)
+      description: По умолчанию — открытые, старые сверху. resolved и rejected — история, последние решения сверху.
+      parameters:
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/ComplaintStatus"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница жалоб
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComplaintList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/moderation/complaints/{id}:
+    patch:
+      tags:
+        - Moderation
+      summary: Решение по жалобе (администратор)
+      description: |
+        block — объявление блокируется, комментарий (5–500 символов) становится причиной блокировки, остальные открытые жалобы на объявление закрываются; reject — жалоба отклоняется, объявление не меняется. Решение по уже рассмотренной жалобе — 409 (условное обновление WHERE status = open защищает от двойной обработки двумя администраторами).
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ComplaintDecision"
+      responses:
+        "200":
+          description: Жалоба рассмотрена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Complaint"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/uploads:
+    post:
+      tags:
+        - Uploads
+      summary: Загрузить фотографию для объявления
+      description: |
+        Одна фотография за запрос, поле file. Допустимы JPEG, PNG и WebP до 2 МБ; тип определяется по сигнатуре (первым байтам файла), а не по имени и заявленному типу — SVG и прочее отклоняются. Файл сохраняется под случайным именем и пока не прикреплён к объявлению: его id передаётся в mediaIds при создании или изменении объявления. Неприкреплённые фотографии удаляются через сутки.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: JPEG, PNG или WebP до 2 МБ
+      responses:
+        "201":
+          description: Фотография загружена. Адрес файла — и в теле, и в заголовке Location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /api/uploads/{id}:
+    delete:
+      tags:
+        - Uploads
+      summary: Удалить свою фотографию
+      description: |
+        Удаляются запись и файл. Можно удалить и ещё не прикреплённую фотографию, и фотографию из галереи своего объявления. Чужая фотография — 403.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Фотография удалена, тела ответа нет
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/users:
+    get:
+      tags:
+        - Users
+      summary: Список пользователей (администратор)
+      parameters:
+        - in: query
+          name: q
+          description: Подстрока email или имени
+          schema:
+            type: string
+            maxLength: 100
+        - in: query
+          name: role
+          schema:
+            $ref: "#/components/schemas/Role"
+        - in: query
+          name: isBlocked
+          schema:
+            type: boolean
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница списка
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/users/me:
+    get:
+      tags:
+        - Users
+      summary: Профиль текущего пользователя
+      responses:
+        "200":
+          description: Профиль
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+    patch:
+      tags:
+        - Users
+      summary: Изменить имя и город
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfilePatch"
+      responses:
+        "200":
+          description: Профиль изменён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+  /api/users/me/password:
+    put:
+      tags:
+        - Users
+      summary: Сменить пароль
+      description: Неверный текущий пароль — 400 с указанием поля currentPassword. Выданные токены продолжают действовать.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordChange"
+      responses:
+        "204":
+          description: Пароль изменён, тела ответа нет
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+  /api/users/{id}:
+    patch:
+      tags:
+        - Users
+      summary: Заблокировать, разблокировать, сменить роль (администратор)
+      description: Заблокировать себя или снять с себя роль администратора нельзя — 400.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserAdminPatch"
+      responses:
+        "200":
+          description: Пользователь изменён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"

@@ -10,6 +10,8 @@
     "e2e"
   ],
   "scripts": {
+    "setup": "npm run env:init && npm run db:setup",
+    "env:init": "node server/scripts/init-env.js",
     "db:migrate": "npm run db:migrate -w server",
     "db:generate": "npm run db:generate -w server",
     "db:deploy": "npm run db:deploy -w server",
@@ -22,9 +24,18 @@
     "test:all": "npm test && npm run test:e2e",
     "test:coverage": "npm run test:coverage -w server -w client",
     "lint": "npm run lint --workspaces",
-    "build": "npm run build -w client"
+    "build": "npm run build -w client",
+    "openapi": "npm run openapi -w server"
   },
   "engines": {
     "node": ">=22.12"
+  },
+  "allowScripts": {
+    "@parcel/watcher": true,
+    "@prisma/engines": true,
+    "@scarf/scarf": false,
+    "better-sqlite3": true,
+    "fsevents": true,
+    "prisma": true
   }
 }
