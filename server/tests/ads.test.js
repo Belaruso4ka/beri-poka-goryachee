@@ -68,6 +68,19 @@ describe('Публичный каталог GET /ads', () => {
     expect(await catalogIds('&sort=price_asc')).toEqual([ads.free.id, ads.reserved.id]);
   });
 
+  test('пагинация: limit и offset, total — число всех найденных', async () => {
+    const first = await request(app).get(`/api/ads?categoryId=${category.id}&limit=1`);
+    const second = await request(app).get(`/api/ads?categoryId=${category.id}&limit=1&offset=1`);
+    const beyond = await request(app).get(`/api/ads?categoryId=${category.id}&limit=1&offset=2`);
+    expect(first.body).toMatchObject({ total: 2, limit: 1, offset: 0 });
+    expect([first.body.items[0].id, second.body.items[0].id]).toEqual([ads.reserved.id, ads.free.id]);
+    expect(beyond.body).toMatchObject({ items: [], total: 2 });
+
+    const tooMany = await request(app).get('/api/ads?limit=101');
+    const negative = await request(app).get('/api/ads?offset=-1');
+    expect([tooMany.status, negative.status]).toEqual([400, 400]);
+  });
+
   test('неверные параметры — 400 с указанием поля', async () => {
     const range = await request(app).get('/api/ads?priceMin=200&priceMax=100');
     const sold = await request(app).get('/api/ads?status=sold');

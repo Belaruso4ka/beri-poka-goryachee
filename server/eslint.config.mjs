@@ -2,6 +2,8 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
+  // Отчёт покрытия (npm run test:coverage) — не исходный код
+  { ignores: ['coverage/'] },
   js.configs.recommended,
   {
     files: ['**/*.js'],

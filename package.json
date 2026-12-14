@@ -6,7 +6,8 @@
   "description": "Курсовая работа «Бери, пока горячее»: платформа бесплатных объявлений (сервер, клиент, база данных)",
   "workspaces": [
     "server",
-    "client"
+    "client",
+    "e2e"
   ],
   "scripts": {
     "db:migrate": "npm run db:migrate -w server",
@@ -16,7 +17,10 @@
     "db:setup": "npm run db:deploy -w server && npm run db:seed -w server",
     "dev:server": "npm run dev -w server",
     "dev:client": "npm run dev -w client",
-    "test": "npm test --workspaces",
+    "test": "npm test -w server -w client",
+    "test:e2e": "npm test -w e2e",
+    "test:all": "npm test && npm run test:e2e",
+    "test:coverage": "npm run test:coverage -w server -w client",
     "lint": "npm run lint --workspaces",
     "build": "npm run build -w client"
   },
