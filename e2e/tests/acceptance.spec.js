@@ -7,8 +7,8 @@ import { PHOTO, USERS, login, logout, navigation, searchCatalog, submitLogin, un
 // Контексты браузера независимы: у каждого свои localStorage и cookies, то есть свой вошедший пользователь
 test('сценарий приёмки: регистрация → публикация с фото → сообщение и жалоба → блокировка администратором',
   async ({ browser, request }) => {
-    // Два окна и ожидание опроса до 15 с: запас больше общего лимита 60 с
-    test.setTimeout(120_000);
+    // Два окна браузера и десять шагов: запас больше общего лимита 60 с
+    test.setTimeout(90_000);
     const suffix = uniqueSuffix();
     const seller = { email: `irina${suffix}@example.com`, password: 'irina12345' };
     const title = `Санки деревянные ${suffix}`;
@@ -85,16 +85,15 @@ test('сценарий приёмки: регистрация → публика
       await expect(otherPage.getByLabel('Сообщение')).toHaveValue('');
     });
 
-    await test.step('6. Продавец видит сообщение в списке диалогов (опрос раз в 15 с)', async () => {
-      // Список диалогов и счётчик в шапке — один запрос GET /chats с опросом раз в 15 с (подраздел 2.4.3),
-      // поэтому новое сообщение появляется у продавца без перезагрузки, но с задержкой до 15 с
-      const polling = { timeout: 20_000 };
-      const messagesLink = navigation(sellerPage).getByRole('link', { name: /^Сообщения/ });
-      await expect(messagesLink).toContainText('1', polling);
-      await messagesLink.click();
+    await test.step('6. Продавец открывает «Сообщения» и сразу видит новый диалог', async () => {
+      // При открытии страницы «Сообщения» список запрашивается заново, не дожидаясь опроса раз в 15 с
+      // (подраздел 2.4.3). 5 с — заметно меньше интервала опроса: из кэша этот шаг бы не прошёл
+      await navigation(sellerPage).getByRole('link', { name: /^Сообщения/ }).click();
       const chat = sellerPage.getByRole('listitem').filter({ hasText: title });
-      await expect(chat).toContainText('Борис', polling);
+      await expect(chat).toContainText('Борис', { timeout: 5_000 });
       await expect(chat).toContainText(message);
+      // Счётчик в шапке — тот же запрос GET /chats: обновился вместе со списком
+      await expect(navigation(sellerPage).getByRole('link', { name: /^Сообщения/ })).toContainText('1');
     });
 
     await test.step('7. Борис жалуется на объявление', async () => {

@@ -41,11 +41,16 @@ function ChatItem({ chat, userId }) {
 
 /**
  * Диалоги /chats: собеседник, объявление, последнее сообщение, число непрочитанных.
- * Список обновляется раз в 15 с (pollingInterval) — тем же запросом, что и счётчик в шапке
+ * Список обновляется раз в 15 с (pollingInterval) — тем же запросом, что и счётчик в шапке.
+ * refetchOnMountOrArgChange: при открытии страницы список запрашивается заново, а не берётся из кэша
+ * до следующего опроса — иначе новый диалог появлялся бы с задержкой до 15 с
  */
 export default function ChatsPage() {
   const user = useSelector(selectUser);
-  const { data: chats, isLoading, isError, error, refetch } = useGetChatsQuery(undefined, { pollingInterval: CHATS_POLL_MS });
+  const { data: chats, isLoading, isError, error, refetch } = useGetChatsQuery(undefined, {
+    pollingInterval: CHATS_POLL_MS,
+    refetchOnMountOrArgChange: true,
+  });
 
   let content;
   if (isLoading) {
