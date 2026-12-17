@@ -1,6 +1,6 @@
 # Развёртывание: Docker Compose и Kubernetes (kind)
 
-Все команды — для PowerShell и выполняются **из папки `src`**. Нужны Docker Desktop (запущен), `kind` и `kubectl`.
+Все команды — для PowerShell и выполняются **из корня проекта** (в архиве и на диске — папка `project`). Нужны Docker Desktop (запущен), `kind` и `kubectl`.
 
 | Файл | Что это |
 |---|---|

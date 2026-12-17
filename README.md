@@ -2,11 +2,13 @@
 
 [![CI](https://github.com/Belaruso4ka/beri-poka-goryachee/actions/workflows/ci.yml/badge.svg)](https://github.com/Belaruso4ka/beri-poka-goryachee/actions/workflows/ci.yml)
 
+**Репозиторий:** https://github.com/Belaruso4ka/beri-poka-goryachee
+
 Курсовая работа по дисциплине «Веб-технологии», вариант 08 «Объявки „Бери, пока горячее“»: платформа бесплатных объявлений с поиском и месседжингом. БрГТУ, группа АС-65, М. С. Кисель.
 
 Fullstack-приложение: REST API (Express 5, Prisma 7, SQLite, JWT), SPA (React 19, Vite 8, React Router 7, Redux Toolkit + RTK Query), демо-данные, автотесты (Jest, Vitest, Playwright), Docker Compose и Kubernetes. Пользователь публикует объявления с фотографиями, ищет по каталогу с фильтрами, переписывается с продавцом и жалуется на объявление; администратор рассматривает жалобы, блокирует объявления и пользователей, ведёт категории.
 
-Этот файл — инструкция запуска с нуля. Все команды — для PowerShell (Windows PowerShell 5.1 или PowerShell 7) и выполняются **из папки `src`**, если не сказано иное.
+Этот файл — инструкция запуска с нуля. Все команды — для PowerShell (Windows PowerShell 5.1 или PowerShell 7) и выполняются **из корня проекта** (в архиве и на диске — папка `project`), если не сказано иное.
 
 ## 1. Требования к окружению
 
@@ -28,13 +30,13 @@ Fullstack-приложение: REST API (Express 5, Prisma 7, SQLite, JWT), SPA
 ## 2. Быстрый старт
 
 ```powershell
-cd C:\Temp\check\KiselMS_AC-65_variant_08\src   # своя папка с проектом
+cd C:\Temp\check\KiselMS_AC-65_variant_08\project   # своя папка с проектом
 npm ci                 # зависимости сервера, клиента и тестов
 npm run setup          # server\.env и client\.env, миграции, демо-данные
 npm run dev:server     # окно 1: API http://localhost:3000/api, Swagger UI http://localhost:3000/docs
 ```
 
-Во втором окне PowerShell, тоже из папки `src`:
+Во втором окне PowerShell, тоже из корня проекта:
 
 ```powershell
 npm run dev:client     # окно 2: клиент http://localhost:5173
@@ -50,7 +52,7 @@ npm run dev:client     # окно 2: клиент http://localhost:5173
 npm ci
 ```
 
-Ставит пакеты сервера, клиента и e2e-тестов одной командой (npm workspaces) в общую папку `src\node_modules` точно по `package-lock.json`. Во время установки выполняются скрипты пакетов, они разрешены полем `allowScripts` в `package.json`: скачивается движок миграций Prisma, ставится готовая сборка `better-sqlite3` (драйвер SQLite) и генерируется Prisma Client (`prisma generate`). Установка занимает несколько минут и заканчивается строкой `added … packages`; предупреждения `npm warn deprecated …` на работу не влияют.
+Ставит пакеты сервера, клиента и e2e-тестов одной командой (npm workspaces) в общую папку `node_modules` в корне проекта точно по `package-lock.json`. Во время установки выполняются скрипты пакетов, они разрешены полем `allowScripts` в `package.json`: скачивается движок миграций Prisma, ставится готовая сборка `better-sqlite3` (драйвер SQLite) и генерируется Prisma Client (`prisma generate`). Установка занимает несколько минут и заканчивается строкой `added … packages`; предупреждения `npm warn deprecated …` на работу не влияют.
 
 `npm install` тоже подходит, но может обновить `package-lock.json`; для запуска с нуля надёжнее `npm ci`.
 
@@ -200,7 +202,7 @@ docker compose -f deploy/docker-compose.yml up -d --build     # http://localhost
 
 ## 10. Все команды
 
-| Команда (из `src`) | Что делает |
+| Команда (из корня проекта) | Что делает |
 |---|---|
 | `npm ci` | зависимости точно по `package-lock.json` |
 | `npm run setup` | `env:init` + `db:setup`: всё для первого запуска |
@@ -220,10 +222,10 @@ docker compose -f deploy/docker-compose.yml up -d --build     # http://localhost
 | `npm run lint` | ESLint |
 | `npm run openapi` | выгрузить `server\openapi.yaml` из кода |
 
-## 11. Структура `src`
+## 11. Структура проекта
 
 ```text
-src/
+project/
 ├── .github/workflows/ci.yml   CI: линт, тесты, сборка и проверка образов
 ├── server/                    REST API: Express 5, Prisma 7 + SQLite, JWT
 │   ├── src/                   app.js (порядок обработки запроса), server.js (запуск), config.js (.env)
